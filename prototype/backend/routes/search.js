@@ -465,7 +465,9 @@ router.get("/", searchLimiter, async (req, res) => {
       FROM stores
       WHERE
         stores.is_suspended = FALSE
-        AND stores.store_name ILIKE $1
+          AND stores.store_name ILIKE $1
+          AND stores.subscription_status = 'active'
+          AND stores.subscription_expires_at > NOW()
       ORDER BY relevance_score DESC, stores.store_name ASC
       LIMIT $3
     `;
@@ -512,7 +514,9 @@ router.get("/", searchLimiter, async (req, res) => {
       ) AS display_variant ON true
       WHERE
         stores.is_suspended = FALSE
-        AND COALESCE(products.product_name, '') ILIKE $1
+          AND COALESCE(products.product_name, '') ILIKE $1
+          AND stores.subscription_status = 'active'
+          AND stores.subscription_expires_at > NOW()
       ORDER BY relevance_score DESC, products.product_name ASC, stores.store_name ASC
       LIMIT $3
     `;

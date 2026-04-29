@@ -73,7 +73,9 @@ npm run seed
 ## Standalone Notes
 
 - This backend no longer needs runtime imports from the old LocalStore frontend.
-- The mobile app should point to this backend through `EXPO_PUBLIC_API_URL` or the Expo LAN fallback logic in [`/Users/joshua/neara-mobile/services/api.ts`](/Users/joshua/neara-mobile/services/api.ts).
+- The app should point to this backend through the shared frontend API contract in `services/api.ts`:
+  - Web: `EXPO_PUBLIC_API_URL_DEV_WEB`
+  - Native: `EXPO_PUBLIC_API_URL_DEV_MOBILE`
 - For a production-grade standalone system, SQL migrations should eventually replace runtime schema bootstrapping.
 
 ## CORS and Connectivity Contract

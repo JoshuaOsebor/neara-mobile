@@ -39,7 +39,7 @@ export default function StoreLockedChatsScreen() {
       fallbackHref="/(tabs)/profile"
       message="Upgrade to Pro to receive and respond to customer messages."
       showActions={false}
-      title="Inbox locked"
+      title="Chats locked"
     />
   );
 }

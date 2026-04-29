@@ -36,6 +36,13 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
       forceRefresh?: boolean;
       requestPermission?: boolean;
     }) => {
+      if (__DEV__) {
+        console.info("[useLocation] resolveLocation start", {
+          forceRefresh: Boolean(config?.forceRefresh),
+          requestPermission: config?.requestPermission !== false,
+        });
+      }
+
       setState((current) => ({
         ...current,
         errorMessage: "",
@@ -52,6 +59,12 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
           permissionStatus = await requestForegroundLocationPermission();
         }
 
+        if (__DEV__) {
+          console.info("[useLocation] permission stage result", {
+            permissionStatus,
+          });
+        }
+
         if (permissionStatus !== "granted") {
           setState((current) => ({
             ...current,
@@ -62,6 +75,16 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
             isLoading: false,
             permissionStatus,
           }));
+
+          if (__DEV__) {
+            console.warn(
+              "[useLocation] location resolution aborted: permission not granted",
+              {
+                permissionStatus,
+              },
+            );
+          }
+
           return null;
         }
 
@@ -76,14 +99,31 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
           permissionStatus,
         });
 
+        if (__DEV__) {
+          console.info("[useLocation] location resolution success", {
+            accuracy: coordinates.accuracy,
+            latitude: coordinates.latitude,
+            longitude: coordinates.longitude,
+            permissionStatus,
+          });
+        }
+
         return coordinates;
-      } catch {
+      } catch (error) {
         setState((current) => ({
           ...current,
           errorMessage:
             "We couldn't get your location just yet. Try again in a moment.",
           isLoading: false,
         }));
+
+        if (__DEV__) {
+          console.error("[useLocation] location resolution failed", {
+            error:
+              error instanceof Error ? error.message : "Unknown location error",
+          });
+        }
+
         return null;
       }
     },

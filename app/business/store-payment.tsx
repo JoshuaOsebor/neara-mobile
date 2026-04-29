@@ -25,7 +25,12 @@ export default function StorePaymentScreen() {
   const router = useRouter();
   const session = useMobileSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [notice, setNotice] = useState<{
+    text: string;
+    type: "error" | "success";
+  } | null>(null);
   const plan = useMemo(() => STORE_PLAN_META, []);
+  const isRenewal = session.isAuthenticated && session.isStoreOwner;
 
   const handleContinue = async () => {
     if (isSubmitting) {
@@ -33,12 +38,23 @@ export default function StorePaymentScreen() {
     }
 
     setIsSubmitting(true);
+    setNotice(null);
+
+    if (isRenewal) {
+      setNotice({
+        text: "Store renewal checkout is not connected yet. This screen is prepared for initialize/verify payment endpoints.",
+        type: "error",
+      });
+      setIsSubmitting(false);
+      return;
+    }
 
     await updateMobileSession({
       storePlan: "basic",
     });
 
-    router.replace("/signup?storePlan=basic&paymentStatus=success");
+    setIsSubmitting(false);
+    router.replace("/signup?storePlan=basic");
   };
 
   return (
@@ -57,8 +73,14 @@ export default function StorePaymentScreen() {
 
           <ScreenCard style={styles.panel}>
             <Text style={styles.eyebrow}>Neara Store Mode</Text>
-            <Text style={styles.title}>Start Your Store</Text>
-            <Text style={styles.subtitle}>Secure your plan and continue.</Text>
+            <Text style={styles.title}>
+              {isRenewal ? "Renew Your Store" : "Start Your Store"}
+            </Text>
+            <Text style={styles.subtitle}>
+              {isRenewal
+                ? "Renew your monthly plan to stay visible on Neara."
+                : "Secure your plan and continue."}
+            </Text>
 
             <View style={styles.mainCard}>
               <Text style={styles.planPrice}>{plan.price}</Text>
@@ -70,21 +92,44 @@ export default function StorePaymentScreen() {
               <View style={styles.benefitsSection}>
                 <Text style={styles.benefitsTitle}>Next</Text>
                 <View style={styles.noticeBullets}>
-                  <Text style={styles.noticeBullet}>• Continue setup</Text>
+                  <Text style={styles.noticeBullet}>
+                    {isRenewal
+                      ? "• Reactivate store visibility"
+                      : "• Continue setup"}
+                  </Text>
                   <Text style={styles.noticeBullet}>• Add products</Text>
                   <Text style={styles.noticeBullet}>• Appear in search</Text>
                 </View>
               </View>
 
-              <Text style={styles.ctaPrompt}>Start today</Text>
+              <Text style={styles.ctaPrompt}>
+                {isRenewal ? "Renew now" : "Start today"}
+              </Text>
 
               <Button
                 disabled={isSubmitting}
-                label={isSubmitting ? "Processing..." : "Pay ₦1,000"}
+                label={
+                  isSubmitting
+                    ? "Processing..."
+                    : isRenewal
+                      ? "Renew ₦1,000"
+                      : "Pay ₦1,000"
+                }
                 onPress={() => void handleContinue()}
                 style={styles.primaryButton}
               />
             </View>
+
+            {notice ? (
+              <View
+                style={[
+                  styles.successPill,
+                  notice.type === "error" ? styles.errorPill : null,
+                ]}
+              >
+                <Text style={styles.successPillText}>{notice.text}</Text>
+              </View>
+            ) : null}
 
             <View style={styles.trustRow}>
               <Text style={styles.trustText}>Secure payment</Text>
@@ -270,6 +315,10 @@ const styles = StyleSheet.create({
     marginTop: 18,
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  errorPill: {
+    backgroundColor: "rgba(239,68,68,0.18)",
+    borderColor: "rgba(239,68,68,0.45)",
   },
   successPillText: {
     color: "#E2EBFF",

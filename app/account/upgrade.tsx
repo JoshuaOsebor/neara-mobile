@@ -1,8 +1,9 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -36,6 +37,22 @@ const UPGRADE_BENEFITS = [
   "Reserve items ahead of time",
 ];
 
+const PENDING_PRO_REFERENCE_KEY = "neara:pro:pending-reference:v1";
+
+async function savePendingProReference(reference: string) {
+  await AsyncStorage.setItem(PENDING_PRO_REFERENCE_KEY, reference);
+}
+
+async function loadPendingProReference() {
+  const raw = await AsyncStorage.getItem(PENDING_PRO_REFERENCE_KEY);
+  const reference = String(raw || "").trim();
+  return reference || null;
+}
+
+async function clearPendingProReference() {
+  await AsyncStorage.removeItem(PENDING_PRO_REFERENCE_KEY);
+}
+
 type Notice = {
   type: "success" | "error";
   text: string;
@@ -46,17 +63,124 @@ export default function UpgradeScreen() {
   const session = useMobileSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const isVerifyingPendingRef = useRef(false);
 
   const hydrated = true;
   const hasToken = session.isAuthenticated;
   const isPro = session.isPro;
 
+  const handleSuccessfulVerification = useCallback(
+    async (
+      user: Awaited<
+        ReturnType<typeof verifyProSubscriptionWithBackend>
+      > extends { ok: true; user: infer U }
+        ? U
+        : never,
+      message?: string,
+    ) => {
+      if (!session.authToken) {
+        return;
+      }
+
+      await clearPendingProReference();
+      await updateMobileSession(
+        buildSessionPatchFromAuthUser(user, session.authToken),
+      );
+      setNotice({
+        type: "success",
+        text: message || "Pro activated.",
+      });
+      router.replace("/(tabs)/home");
+    },
+    [router, session.authToken],
+  );
+
+  const verifyPendingReference = useCallback(
+    async (reference: string, options?: { suppressPendingNotice?: boolean }) => {
+      if (!session.authToken) {
+        setNotice({
+          type: "error",
+          text: "Your session has ended. Please sign in again.",
+        });
+        return;
+      }
+
+      const verifyResult = await verifyProSubscriptionWithBackend(
+        session.authToken,
+        reference,
+      );
+
+      if (verifyResult.ok) {
+        await handleSuccessfulVerification(verifyResult.user, verifyResult.message);
+        return;
+      }
+
+      const errorCode = String(verifyResult.code || "").trim();
+
+      if (errorCode === "PAY_PRO_VERIFY_PENDING") {
+        if (!options?.suppressPendingNotice) {
+          setNotice({
+            type: "error",
+            text: "Your payment is still processing. Please wait a moment and try again.",
+          });
+        }
+        return;
+      }
+
+      if (
+        errorCode === "PAY_PRO_VERIFY_NOT_FOUND" ||
+        errorCode === "PAY_PRO_VERIFY_REFERENCE_INVALID" ||
+        errorCode === "PAY_PRO_VERIFY_PURPOSE_MISMATCH" ||
+        errorCode === "PAY_PRO_VERIFY_NOT_SUCCESSFUL"
+      ) {
+        await clearPendingProReference();
+      }
+
+      setNotice({
+        type: "error",
+        text: verifyResult.error,
+      });
+    },
+    [handleSuccessfulVerification, session.authToken],
+  );
+
   useFocusEffect(
     useCallback(() => {
-      if (session.isPro) {
-        router.replace("/(tabs)/home");
+      let cancelled = false;
+
+      async function runFocusChecks() {
+        if (session.isPro) {
+          router.replace("/(tabs)/home");
+          return;
+        }
+
+        if (!session.authToken || isVerifyingPendingRef.current) {
+          return;
+        }
+
+        const pendingReference = await loadPendingProReference();
+
+        if (!pendingReference || cancelled) {
+          return;
+        }
+
+        isVerifyingPendingRef.current = true;
+
+        try {
+          await verifyPendingReference(pendingReference, {
+            suppressPendingNotice: true,
+          });
+        } finally {
+          isVerifyingPendingRef.current = false;
+        }
       }
-    }, [router, session.isPro]),
+
+      void runFocusChecks();
+
+      return () => {
+        cancelled = true;
+      };
+    }, [router, session.authToken, session.isPro, verifyPendingReference]),
   );
 
   if (!hydrated) {
@@ -95,7 +219,16 @@ export default function UpgradeScreen() {
                 Check availability, reserve products, and chat instantly.
               </Text>
 
-              {!isPro ? (
+              {session.proSubscriptionExpired ? (
+                <View style={styles.limitCard}>
+                  <Text style={styles.limitTitle}>
+                    Your monthly Pro access has expired.
+                  </Text>
+                  <Text style={styles.limitText}>
+                    Renew to continue using Pro features.
+                  </Text>
+                </View>
+              ) : !isPro ? (
                 <View style={styles.limitCard}>
                   <Text style={styles.limitTitle}>
                     {NEARA_PRO_LIMIT_MESSAGE}
@@ -202,6 +335,11 @@ export default function UpgradeScreen() {
 
                         if (!initResult.ok) {
                           setIsSubmitting(false);
+
+                          if (initResult.code === "PAY_PRO_ALREADY_ACTIVE") {
+                            router.replace("/(tabs)/home");
+                          }
+
                           setNotice({
                             type: "error",
                             text: initResult.error,
@@ -209,52 +347,32 @@ export default function UpgradeScreen() {
                           return;
                         }
 
-                        if (
-                          initResult.provider !== "mock" &&
-                          initResult.authorizationUrl
-                        ) {
-                          const browserResult =
-                            await WebBrowser.openBrowserAsync(
-                              initResult.authorizationUrl,
-                            );
-
-                          if (browserResult.type === "cancel") {
-                            setIsSubmitting(false);
-                            setNotice({
-                              type: "error",
-                              text: "Checkout was cancelled.",
-                            });
-                            return;
-                          }
-                        }
-
-                        const verifyResult =
-                          await verifyProSubscriptionWithBackend(
-                            session.authToken,
-                            initResult.reference,
-                          );
-
-                        if (!verifyResult.ok) {
+                        if (!initResult.authorizationUrl) {
                           setIsSubmitting(false);
                           setNotice({
                             type: "error",
-                            text: verifyResult.error,
+                            text: "No checkout URL was returned by the payment service.",
                           });
                           return;
                         }
 
-                        await updateMobileSession(
-                          buildSessionPatchFromAuthUser(
-                            verifyResult.user,
-                            session.authToken,
-                          ),
+                        await savePendingProReference(initResult.reference);
+
+                        const browserResult = await WebBrowser.openBrowserAsync(
+                          initResult.authorizationUrl,
                         );
+
+                        if (browserResult.type === "cancel") {
+                          setIsSubmitting(false);
+                          setNotice({
+                            type: "error",
+                            text: "Checkout was cancelled.",
+                          });
+                          return;
+                        }
+
+                        await verifyPendingReference(initResult.reference);
                         setIsSubmitting(false);
-                        setNotice({
-                          type: "success",
-                          text: verifyResult.message || "Pro activated.",
-                        });
-                        router.replace("/(tabs)/home");
                       }}
                       style={styles.accentCta}
                     >

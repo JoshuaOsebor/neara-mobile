@@ -15,6 +15,7 @@ async function ensureSchema() {
         phone_number TEXT,
         is_admin BOOLEAN NOT NULL DEFAULT false,
         premium_status BOOLEAN NOT NULL DEFAULT false,
+        premium_expires_at TIMESTAMPTZ,
         messages_sent_count INT NOT NULL DEFAULT 0,
         roles TEXT[] NOT NULL DEFAULT ARRAY['user']::TEXT[],
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -37,6 +38,8 @@ async function ensureSchema() {
         verified BOOLEAN NOT NULL DEFAULT false,
         is_suspended BOOLEAN NOT NULL DEFAULT false,
         subscription_tier INT NOT NULL DEFAULT 1,
+        subscription_status TEXT NOT NULL DEFAULT 'inactive',
+        subscription_expires_at TIMESTAMPTZ,
         image_url TEXT,
         header_images JSONB NOT NULL DEFAULT '[]'::jsonb,
         description TEXT,
@@ -107,14 +110,18 @@ async function ensureSchema() {
       CREATE TABLE IF NOT EXISTS payment_transactions (
         id SERIAL PRIMARY KEY,
         user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        store_id INT REFERENCES stores(id) ON DELETE SET NULL,
+        purpose TEXT NOT NULL DEFAULT 'pro_subscription',
         provider TEXT NOT NULL,
         reference TEXT NOT NULL,
+        provider_reference TEXT,
         amount_kobo INT NOT NULL,
         currency TEXT NOT NULL DEFAULT 'NGN',
         status TEXT NOT NULL DEFAULT 'initialized',
         checkout_url TEXT,
         metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
         paid_at TIMESTAMPTZ,
+        verified_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
@@ -176,6 +183,7 @@ async function ensureSchema() {
         ADD COLUMN IF NOT EXISTS phone_number TEXT,
         ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS premium_status BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS premium_expires_at TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS messages_sent_count INT NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS roles TEXT[] NOT NULL DEFAULT ARRAY['user']::TEXT[],
         ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
@@ -194,6 +202,8 @@ async function ensureSchema() {
         ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS subscription_tier INT NOT NULL DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'inactive',
+        ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS image_url TEXT,
         ADD COLUMN IF NOT EXISTS header_images JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS description TEXT,
@@ -239,11 +249,15 @@ async function ensureSchema() {
 
     await client.query(`
       ALTER TABLE payment_transactions
+        ADD COLUMN IF NOT EXISTS store_id INT REFERENCES stores(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'pro_subscription',
         ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'NGN',
         ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'initialized',
+        ADD COLUMN IF NOT EXISTS provider_reference TEXT,
         ADD COLUMN IF NOT EXISTS checkout_url TEXT,
         ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
     `);
@@ -359,6 +373,16 @@ async function ensureSchema() {
       );
     }
 
+    // Give all existing unsuspended stores a 1-month grace period so they
+    // remain visible while store owners are notified about the new subscription system.
+    await client.query(`
+      UPDATE stores
+      SET subscription_status      = 'active',
+          subscription_expires_at  = NOW() + INTERVAL '1 month'
+      WHERE is_suspended = FALSE
+        AND subscription_status = 'inactive';
+    `);
+
     await client.query(`
       UPDATE products
       SET updated_at = COALESCE(updated_at, created_at, NOW())
@@ -427,6 +451,11 @@ async function ensureSchema() {
       ON payment_transactions (reference);
       CREATE INDEX IF NOT EXISTS payment_transactions_user_status_idx
       ON payment_transactions (user_id, status, created_at DESC);
+      CREATE INDEX IF NOT EXISTS payment_transactions_store_status_idx
+      ON payment_transactions (store_id, status, created_at DESC)
+      WHERE store_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS payment_transactions_purpose_status_idx
+      ON payment_transactions (purpose, status, created_at DESC);
       CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_user_unique_idx
       ON subscriptions (user_id);
       CREATE INDEX IF NOT EXISTS subscriptions_status_period_idx

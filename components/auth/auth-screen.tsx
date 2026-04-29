@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -93,6 +94,9 @@ export function AuthScreen({
   const [notice, setNotice] = useState<Notice>(null);
   const [errors, setErrors] = useState<LoginErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { width: windowWidth } = useWindowDimensions();
+  const isSmallScreen = windowWidth < 380;
+  const horizontalInset = windowWidth < 340 ? 14 : isSmallScreen ? 16 : 20;
 
   const hydrated = true;
   const hasSession = session.isAuthenticated;
@@ -267,32 +271,98 @@ export function AuthScreen({
       >
         <ScrollView
           bounces={false}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingHorizontal: horizontalInset,
+              paddingBottom: isSmallScreen ? 28 : 36,
+              paddingTop: isSmallScreen ? 18 : 24,
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.page}>
-            <View style={styles.heroGlowPrimary} />
-            <View style={styles.heroGlowSecondary} />
-            <View style={styles.cardStack}>
-              <View style={styles.brandHeader}>
+            <View
+              style={[
+                styles.heroGlowPrimary,
+                {
+                  height: isSmallScreen ? 140 : 180,
+                  left: isSmallScreen ? -36 : -48,
+                  width: isSmallScreen ? 140 : 180,
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.heroGlowSecondary,
+                {
+                  bottom: isSmallScreen ? 70 : 90,
+                  height: isSmallScreen ? 112 : 140,
+                  width: isSmallScreen ? 112 : 140,
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.cardStack,
+                isSmallScreen ? styles.cardStackSmall : null,
+              ]}
+            >
+              <View
+                style={[
+                  styles.brandHeader,
+                  isSmallScreen ? styles.brandHeaderSmall : null,
+                ]}
+              >
                 <View style={styles.brandBadge}>
                   <Text style={styles.brandBadgeText}>
                     {loginMode === "owner" ? "Store Access" : "Customer Access"}
                   </Text>
                 </View>
-                <View style={styles.brandMark}>
+                <View
+                  style={[
+                    styles.brandMark,
+                    isSmallScreen ? styles.brandMarkSmall : null,
+                  ]}
+                >
                   <View style={styles.brandGlow} />
-                  <Text style={styles.brandMarkText}>N</Text>
+                  <Text
+                    style={[
+                      styles.brandMarkText,
+                      isSmallScreen ? styles.brandMarkTextSmall : null,
+                    ]}
+                  >
+                    N
+                  </Text>
                 </View>
 
                 <View style={styles.brandTextWrap}>
-                  <Text style={styles.brandTitle}>{brandTitle}</Text>
-                  <Text style={styles.brandSubtitle}>{brandSubtitle}</Text>
+                  <Text
+                    style={[
+                      styles.brandTitle,
+                      isSmallScreen ? styles.brandTitleSmall : null,
+                    ]}
+                  >
+                    {brandTitle}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.brandSubtitle,
+                      isSmallScreen ? styles.brandSubtitleSmall : null,
+                    ]}
+                  >
+                    {brandSubtitle}
+                  </Text>
                 </View>
               </View>
 
-              <View style={styles.formCard}>
+              <View
+                style={[
+                  styles.formCard,
+                  isSmallScreen ? styles.formCardSmall : null,
+                ]}
+              >
                 <View style={styles.introBlock}>
                   <Text style={styles.introEyebrow}>{introEyebrow}</Text>
                   <Text style={styles.introText}>{introText}</Text>
@@ -465,6 +535,9 @@ const styles = StyleSheet.create({
   cardStack: {
     gap: 18,
   },
+  cardStackSmall: {
+    gap: 14,
+  },
   brandHeader: {
     alignItems: "center",
     gap: 14,
@@ -484,6 +557,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.8,
     textTransform: "uppercase",
+  },
+  brandHeaderSmall: {
+    gap: 10,
+    paddingTop: 2,
   },
   brandMark: {
     width: 72,
@@ -506,6 +583,11 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.glow,
     borderRadius: 24,
   },
+  brandMarkSmall: {
+    borderRadius: 20,
+    height: 64,
+    width: 64,
+  },
   brandMarkText: {
     color: theme.colors.text,
     fontSize: 24,
@@ -515,15 +597,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
   },
+  brandMarkTextSmall: {
+    fontSize: 22,
+  },
   brandTitle: {
     color: theme.colors.text,
     fontSize: 30,
     fontWeight: "800",
     letterSpacing: -0.8,
   },
+  brandTitleSmall: {
+    fontSize: 26,
+  },
   brandSubtitle: {
     color: theme.colors.mutedText,
     fontSize: 15,
+  },
+  brandSubtitleSmall: {
+    fontSize: 14,
   },
   formCard: {
     borderRadius: 30,
@@ -536,6 +627,10 @@ const styles = StyleSheet.create({
     shadowRadius: 28,
     shadowOffset: { width: 0, height: 16 },
     elevation: 10,
+  },
+  formCardSmall: {
+    borderRadius: 24,
+    padding: 16,
   },
   introBlock: {
     marginBottom: 18,

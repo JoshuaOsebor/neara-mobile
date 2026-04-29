@@ -5,6 +5,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -46,6 +47,9 @@ function SearchResultCardComponent({
   style,
   variants,
 }: SearchResultCardProps) {
+  const { width } = useWindowDimensions();
+  const isSmallScreen = width < 380;
+  const isNarrowScreen = width < 340;
   const entranceOpacity = useRef(
     new Animated.Value(animationTriggerKey ? 0 : 1),
   ).current;
@@ -114,34 +118,67 @@ function SearchResultCardComponent({
         onPress={onPress}
         style={({ pressed }) => [
           styles.card,
+          isSmallScreen ? styles.cardSmall : null,
           style,
           pressed ? styles.cardPressed : null,
         ]}
       >
-        <View style={styles.inner}>
-          <RemoteProductImage style={styles.image} uri={image} />
+        <View style={[styles.inner, isSmallScreen ? styles.innerSmall : null]}>
+          <RemoteProductImage
+            style={[styles.image, isSmallScreen ? styles.imageSmall : null]}
+            uri={image}
+          />
 
           <View style={styles.content}>
-            <View style={styles.headerRow}>
+            <View
+              style={[
+                styles.headerRow,
+                isSmallScreen ? styles.headerRowSmall : null,
+              ]}
+            >
               <View style={styles.textColumn}>
-                <Text numberOfLines={1} style={styles.primaryText}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.primaryText,
+                    isSmallScreen ? styles.primaryTextSmall : null,
+                  ]}
+                >
                   {primaryText}
                 </Text>
 
                 {hasSecondaryText ? (
-                  <Text numberOfLines={2} style={styles.secondaryText}>
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.secondaryText,
+                      isSmallScreen ? styles.secondaryTextSmall : null,
+                    ]}
+                  >
                     {secondaryText}
                   </Text>
                 ) : null}
 
                 {category ? (
-                  <Text numberOfLines={1} style={styles.categoryText}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.categoryText,
+                      isSmallScreen ? styles.categoryTextSmall : null,
+                    ]}
+                  >
                     {category}
                   </Text>
                 ) : null}
               </View>
 
-              <View style={styles.metaColumn}>
+              <View
+                style={[
+                  styles.metaColumn,
+                  isSmallScreen ? styles.metaColumnSmall : null,
+                  isNarrowScreen ? styles.metaColumnNarrow : null,
+                ]}
+              >
                 <Text numberOfLines={1} style={styles.distanceText}>
                   {distance || ""}
                 </Text>
@@ -153,13 +190,31 @@ function SearchResultCardComponent({
               </View>
             </View>
 
-            <View style={styles.variantStack}>
+            <View
+              style={[
+                styles.variantStack,
+                isSmallScreen ? styles.variantStackSmall : null,
+              ]}
+            >
               {visibleVariants.map((variant) => (
-                <View key={variant.key} style={styles.variantRow}>
+                <View
+                  key={variant.key}
+                  style={[
+                    styles.variantRow,
+                    isSmallScreen ? styles.variantRowSmall : null,
+                  ]}
+                >
                   <Text numberOfLines={1} style={styles.variantLabel}>
                     {variant.label || "Available in store"}
                   </Text>
-                  <Text numberOfLines={1} style={styles.variantValue}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.variantValue,
+                      isSmallScreen ? styles.variantValueSmall : null,
+                      isNarrowScreen ? styles.variantValueNarrow : null,
+                    ]}
+                  >
                     {variant.value || ""}
                   </Text>
                 </View>
@@ -183,6 +238,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 12,
   },
+  cardSmall: {
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
   cardPressed: {
     borderColor: "rgba(120,163,255,0.30)",
   },
@@ -191,11 +250,19 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 12,
   },
+  innerSmall: {
+    gap: 10,
+  },
   image: {
     width: 56,
     height: 56,
     borderRadius: 14,
     backgroundColor: "rgba(255,255,255,0.14)",
+  },
+  imageSmall: {
+    borderRadius: 12,
+    height: 50,
+    width: 50,
   },
   content: {
     flex: 1,
@@ -206,6 +273,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 10,
+  },
+  headerRowSmall: {
+    gap: 8,
   },
   textColumn: {
     flex: 1,
@@ -219,11 +289,19 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     lineHeight: 19,
   },
+  primaryTextSmall: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
   secondaryText: {
     color: "#E8EEF8",
     fontSize: 12,
     fontWeight: "700",
     lineHeight: 17,
+  },
+  secondaryTextSmall: {
+    fontSize: 11,
+    lineHeight: 16,
   },
   categoryText: {
     color: theme.colors.mutedText,
@@ -231,12 +309,23 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     lineHeight: 15,
   },
+  categoryTextSmall: {
+    fontSize: 10,
+    lineHeight: 14,
+  },
   metaColumn: {
     width: 60,
     minHeight: 50,
     alignItems: "flex-end",
     justifyContent: "space-between",
     paddingTop: 1,
+  },
+  metaColumnSmall: {
+    minHeight: 44,
+    width: 52,
+  },
+  metaColumnNarrow: {
+    width: 48,
   },
   distanceText: {
     color: theme.colors.accentStrong,
@@ -256,10 +345,16 @@ const styles = StyleSheet.create({
   variantStack: {
     gap: 5,
   },
+  variantStackSmall: {
+    gap: 4,
+  },
   variantRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 12,
+  },
+  variantRowSmall: {
+    gap: 8,
   },
   variantLabel: {
     flex: 1,
@@ -275,5 +370,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     lineHeight: 17,
     textAlign: "right",
+  },
+  variantValueSmall: {
+    width: 56,
+  },
+  variantValueNarrow: {
+    width: 50,
   },
 });

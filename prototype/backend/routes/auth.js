@@ -2,6 +2,7 @@
 // - `/signup` creates new users
 // - `/login` authenticates and returns a JWT
 // - `/me` returns the authenticated user's details
+// - Subscription expiry is enforced on every login and /me request
 const express = require("express");
 const bcrypt = require("bcrypt");
 const rateLimit = require("express-rate-limit");
@@ -15,6 +16,7 @@ const {
   sendSuccess,
 } = require("../utils/apiResponse");
 const { auth: AUTH_MESSAGES } = require("../config/messages.json");
+const { checkAndExpireProSubscription } = require("../utils/subscriptionUtils");
 
 const router = express.Router();
 const pool = require("../config/db");
@@ -137,7 +139,7 @@ function deriveUserRoles(user) {
   ]);
 }
 
-function buildPublicUser(user) {
+function buildPublicUser(user, proExpired = false) {
   const roles = deriveUserRoles(user);
   const isStoreOwner = roles.includes(ROLE_STORE_OWNER);
   const isPro = roles.includes(ROLE_PRO);
@@ -151,6 +153,8 @@ function buildPublicUser(user) {
     premium: isPro,
     premium_status: isPro,
     messages_sent_count: Number(user.messages_sent_count ?? 0),
+    premium_expires_at: user.premium_expires_at ?? null,
+    pro_expired: Boolean(proExpired),
     roles,
     is_store_owner: isStoreOwner,
     primary_store_id: user.primary_store_id ?? null,
@@ -199,6 +203,7 @@ function getPublicUserSelectClause(alias = "u") {
     ${alias}.phone_number,
     ${alias}.is_admin,
     ${alias}.premium_status,
+      ${alias}.premium_expires_at,
     (
       SELECT COUNT(*)::INT
       FROM messages sent_messages
@@ -424,6 +429,11 @@ async function handleCurrentUserRequest(req, res, routeLabel = "auth/me") {
 
   try {
     client = await pool.connect();
+    // Check and atomically expire Pro if the period has lapsed.
+    const { wasExpired: proExpired } = await checkAndExpireProSubscription(
+      client,
+      userId,
+    );
     const user = await syncUserRoles(client, userId);
 
     if (!user) {
@@ -435,9 +445,10 @@ async function handleCurrentUserRequest(req, res, routeLabel = "auth/me") {
       });
     }
 
-    const publicUser = buildPublicUser(user);
+    const publicUser = buildPublicUser(user, proExpired);
     logRouteSuccess(req, routeLabel, 200, {
       userId,
+      proExpired,
     });
     return sendSuccess(
       res,
@@ -447,6 +458,7 @@ async function handleCurrentUserRequest(req, res, routeLabel = "auth/me") {
       },
       {
         message: "Current user loaded",
+        pro_expired: proExpired,
       },
     );
   } catch (error) {
@@ -854,6 +866,16 @@ router.post("/login", authWriteLimiter, async (req, res) => {
 
     const storedHashRounds = bcrypt.getRounds(matchedUser.password_hash);
 
+    // Check and atomically expire Pro if the period has lapsed.
+    const { wasExpired: loginProExpired } = await checkAndExpireProSubscription(
+      client,
+      user.id,
+    );
+    if (loginProExpired) {
+      // Re-fetch to reflect cleared premium_status / roles.
+      user = (await fetchPublicUserById(client, user.id)) || user;
+    }
+
     if (storedHashRounds < AUTH_BCRYPT_ROUNDS) {
       const upgradedPasswordHash = await bcrypt.hash(
         password,
@@ -891,7 +913,7 @@ router.post("/login", authWriteLimiter, async (req, res) => {
       200,
       {
         token,
-        user: buildPublicUser(user),
+        user: buildPublicUser(user, loginProExpired),
       },
       {
         message: AUTH_MESSAGES.login.success,
@@ -899,7 +921,7 @@ router.post("/login", authWriteLimiter, async (req, res) => {
           duration_ms: Date.now() - startedAt,
         },
         token,
-        user: buildPublicUser(user),
+        user: buildPublicUser(user, loginProExpired),
       },
     );
   } catch (error) {
@@ -928,61 +950,10 @@ router.post("/login", authWriteLimiter, async (req, res) => {
 });
 
 router.patch("/roles/pro", authMiddleware, async (req, res) => {
-  try {
-    const userId = Number(req.user?.id);
-
-    if (!Number.isInteger(userId)) {
-      return res.status(401).json({
-        message: "Invalid user session",
-      });
-    }
-
-    const userResult = await pool.query(
-      `
-        SELECT ${getPublicUserSelectClause("u")}
-        FROM users u
-        WHERE u.id = $1
-        LIMIT 1
-      `,
-      [userId],
-    );
-
-    if (userResult.rows.length === 0) {
-      return res.status(404).json({
-        message: "User not found",
-      });
-    }
-
-    const currentUser = userResult.rows[0];
-    const currentRoles = deriveUserRoles(currentUser);
-
-    if (currentRoles.includes(ROLE_PRO)) {
-      return res.status(409).json({
-        message: "You already registered as a Pro user.",
-        user: buildPublicUser(currentUser),
-      });
-    }
-
-    await pool.query(
-      `
-        UPDATE users
-        SET premium_status = TRUE
-        WHERE id = $1
-      `,
-      [userId],
-    );
-    const updatedUser = await syncUserRoles(pool, userId, [ROLE_PRO]);
-
-    return res.json({
-      message: "Pro access activated.",
-      user: buildPublicUser(updatedUser),
-    });
-  } catch (error) {
-    console.error("auth/roles/pro failed", buildErrorLog(error));
-    return res.status(500).json({
-      message: "Could not activate Pro access",
-    });
-  }
+  return res.status(410).json({
+    message:
+      "Direct Pro activation is disabled. Complete payment initialization and verification through /payments/subscriptions endpoints.",
+  });
 });
 
 router.post("/register-owner", authWriteLimiter, async (req, res) => {
@@ -1325,9 +1296,9 @@ router.post("/register-owner", authWriteLimiter, async (req, res) => {
     });
     const storeResult = await client.query(
       `INSERT INTO stores
-        (owner_id, store_name, category, phone_number, description, image_url, header_images, address, state, country, latitude, longitude)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-       RETURNING id, owner_id, store_name, category, phone_number, description, image_url, header_images, address, state, country, latitude, longitude, created_at`,
+        (owner_id, store_name, category, phone_number, description, image_url, header_images, address, state, country, latitude, longitude, subscription_status, subscription_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', NOW() + INTERVAL '1 month')
+       RETURNING id, owner_id, store_name, category, phone_number, description, image_url, header_images, address, state, country, latitude, longitude, subscription_status, subscription_expires_at, created_at`,
       [
         user.id,
         storeName,

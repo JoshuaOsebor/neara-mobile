@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,6 +30,9 @@ type Notice = {
 
 export default function SavedTab() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isSmallScreen = width < 380;
+  const horizontalInset = width < 340 ? 12 : isSmallScreen ? 14 : 16;
   const session = useMobileSession();
   const savedStores = useSavedStores();
   const [notice, setNotice] = useState<Notice>(null);
@@ -113,20 +117,43 @@ export default function SavedTab() {
 
       <ScrollView
         bounces={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: horizontalInset,
+            paddingBottom: isSmallScreen ? 24 : 32,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.pageShell}>
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
+          <View
+            style={[styles.header, isSmallScreen ? styles.headerSmall : null]}
+          >
+            <View
+              style={[
+                styles.headerLeft,
+                isSmallScreen ? styles.headerLeftSmall : null,
+              ]}
+            >
               <BackPillButton fallbackHref="/(tabs)/home" />
-              <Text style={styles.headerTitle}>Saved</Text>
+              <Text
+                style={[
+                  styles.headerTitle,
+                  isSmallScreen ? styles.headerTitleSmall : null,
+                ]}
+              >
+                Saved
+              </Text>
             </View>
 
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => router.push("/(tabs)/home")}
-              style={styles.headerAction}
+              style={[
+                styles.headerAction,
+                isSmallScreen ? styles.headerActionSmall : null,
+              ]}
             >
               <Text style={styles.headerActionText}>Browse</Text>
             </TouchableOpacity>
@@ -263,15 +290,26 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 20,
   },
+  headerSmall: {
+    alignItems: "flex-start",
+    gap: 10,
+  },
   headerLeft: {
     alignItems: "center",
     flexDirection: "row",
     gap: 12,
   },
+  headerLeftSmall: {
+    flexWrap: "wrap",
+    gap: 8,
+  },
   headerTitle: {
     color: theme.colors.text,
     fontSize: 24,
     fontWeight: "700",
+  },
+  headerTitleSmall: {
+    fontSize: 22,
   },
   headerAction: {
     alignItems: "center",
@@ -283,6 +321,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     minWidth: 104,
     paddingHorizontal: 16,
+  },
+  headerActionSmall: {
+    minWidth: 88,
+    paddingHorizontal: 14,
   },
   headerActionText: {
     color: "#4A88FF",

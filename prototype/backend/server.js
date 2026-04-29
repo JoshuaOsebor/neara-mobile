@@ -26,6 +26,12 @@ const SERVER_LOG_PREFIX = "[server]";
 const REQUEST_LOG_PREFIX = "[http]";
 const DIAGNOSTIC_LOG_PREFIX = "[diag]";
 
+console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+  node_env: runtime.nodeEnv,
+  phase: "server-file-loaded",
+  pid: process.pid,
+});
+
 if (appConfig.trustedProxy) {
   app.set("trust proxy", 1);
 }
@@ -227,14 +233,6 @@ setInterval(() => {
   });
 }, runtime.diagnosticsIntervalMs);
 
-// Prevent event loop from exiting - keep server alive
-setInterval(() => {
-  // This interval keeps Node.js alive
-}, 60000);
-
-// Also keep stdin open to prevent exit when terminal closes
-process.stdin.resume();
-
 process.on("uncaughtException", (error) => {
   console.error(
     `${SERVER_LOG_PREFIX}[uncaughtException]`,
@@ -405,19 +403,17 @@ HEALTH CHECK ROUTES
 --------------------------------
 */
 
+console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+  phase: "registering-health-routes",
+});
+
 // Simple backend check
 app.get("/", (req, res) => {
-  res.send("Neara backend is live 🚀");
+  res.status(200).send("Neara backend is live 🚀");
 });
 
 app.get("/health", (req, res) => {
-  res.status(200).json({
-    pid: process.pid,
-    readiness: isReady ? "ready" : "starting",
-    status: shuttingDown ? "shutting_down" : "ok",
-    timestamp: new Date().toISOString(),
-    uptime_s: Number(process.uptime().toFixed(1)),
-  });
+  res.status(200).send("OK");
 });
 
 app.get("/health/live", (req, res) => {
@@ -510,10 +506,6 @@ function validateRequiredEnv() {
   );
   const invalid = [];
 
-  if (runtime.isProduction && allowedConfiguredOrigins.size === 0) {
-    missing.push("CORS_ALLOWED_ORIGINS");
-  }
-
   if (runtime.isProduction) {
     if (
       envCors.allowedOrigins.some(
@@ -539,14 +531,6 @@ function validateRequiredEnv() {
     missing.push("PAYSTACK_SECRET_KEY");
   }
 
-  if (
-    payment.provider === "stripe" &&
-    (!String(process.env.STRIPE_SECRET_KEY || "").trim() ||
-      !String(process.env.STRIPE_PRICE_ID || "").trim())
-  ) {
-    missing.push("STRIPE_SECRET_KEY", "STRIPE_PRICE_ID");
-  }
-
   if (missing.length > 0) {
     throw new Error(
       `Missing required environment variables: ${Array.from(new Set(missing)).join(", ")}`,
@@ -555,6 +539,15 @@ function validateRequiredEnv() {
 
   if (invalid.length > 0) {
     throw new Error(Array.from(new Set(invalid)).join("; "));
+  }
+}
+
+function logStartupConfigWarnings() {
+  if (runtime.isProduction && allowedConfiguredOrigins.size === 0) {
+    console.warn(`${SERVER_LOG_PREFIX}[startup-warning]`, {
+      message:
+        "CORS_ALLOWED_ORIGINS is empty in production; browser requests with an Origin header will be rejected until it is configured.",
+    });
   }
 }
 
@@ -622,12 +615,82 @@ async function retryAsync(label, task, options = {}) {
 
 async function startServer() {
   try {
-    validateRequiredEnv();
+    console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+      host: HOST,
+      phase: "start-server",
+      pid: process.pid,
+      port: PORT,
+    });
 
-    // Start listening immediately so Railway healthcheck passes before DB is ready
+    validateRequiredEnv();
+    logStartupConfigWarnings();
+
+    console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+      phase: "starting-db-init",
+    });
+
+    await retryAsync(
+      "ensureSchema",
+      async () => {
+        try {
+          await ensureSchema();
+          console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+            phase: "db-init-succeeded",
+          });
+        } catch (error) {
+          console.error(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+            error: formatErrorPayload(error),
+            phase: "db-init-failed",
+          });
+          throw error;
+        }
+      },
+      {
+        attempts: 4,
+        delayMs: 2000,
+      },
+    );
+    console.log("Database schema verified");
+
+    await retryAsync(
+      "startupDbCheck",
+      async () => {
+        try {
+          await logDbStartupCheck();
+          console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+            phase: "db-startup-check-succeeded",
+          });
+        } catch (error) {
+          console.error(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+            error: formatErrorPayload(error),
+            phase: "db-startup-check-failed",
+          });
+          throw error;
+        }
+      },
+      {
+        attempts: 4,
+        delayMs: 1500,
+      },
+    );
+
+    console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+      host: HOST,
+      phase: "starting-app-listen",
+      port: PORT,
+    });
+
     server = app.listen(PORT, HOST);
     await new Promise((resolve, reject) => {
-      server.once("listening", resolve);
+      server.once("listening", () => {
+        console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+          host: HOST,
+          phase: "listen-callback-fired",
+          pid: process.pid,
+          port: PORT,
+        });
+        resolve();
+      });
       server.once("error", reject);
     });
 
@@ -664,23 +727,10 @@ async function startServer() {
     server.maxRequestsPerSocket = appConfig.maxRequestsPerSocket;
     server.requestTimeout = appConfig.requestTimeoutMs;
 
-    // Connect to DB after server is already listening
-    await retryAsync("ensureSchema", () => ensureSchema(), {
-      attempts: 4,
-      delayMs: 2000,
-    });
-    console.log("Database schema verified");
-
-    await retryAsync("startupDbCheck", () => logDbStartupCheck(), {
-      attempts: 4,
-      delayMs: 1500,
-    });
-
     isReady = true;
 
-    // Prevent process from exiting - keep event loop alive
-    setImmediate(() => {
-      process.stdin.resume();
+    console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
+      phase: "startup-ready",
     });
   } catch (error) {
     if (error?.code === "EADDRINUSE") {

@@ -1,9 +1,6 @@
 import * as ExpoLocation from "expo-location";
 
-export type LocationPermissionState =
-  | "granted"
-  | "denied"
-  | "undetermined";
+export type LocationPermissionState = "granted" | "denied" | "undetermined";
 
 export type UserCoordinates = {
   accuracy: number | null;
@@ -23,7 +20,10 @@ let cachedCoordinates: UserCoordinates | null = null;
 function normalizePermissionStatus(
   status: ExpoLocation.PermissionStatus | string | undefined,
 ): LocationPermissionState {
-  if (status === ExpoLocation.PermissionStatus.GRANTED || status === "granted") {
+  if (
+    status === ExpoLocation.PermissionStatus.GRANTED ||
+    status === "granted"
+  ) {
     return "granted";
   }
 
@@ -47,13 +47,31 @@ export function getCachedUserLocation() {
 }
 
 export async function getForegroundLocationPermission() {
+  if (__DEV__) {
+    console.info("[location] checking foreground permission");
+  }
   const result = await ExpoLocation.getForegroundPermissionsAsync();
-  return normalizePermissionStatus(result.status);
+  const status = normalizePermissionStatus(result.status);
+
+  if (__DEV__) {
+    console.info("[location] foreground permission status", { status });
+  }
+
+  return status;
 }
 
 export async function requestForegroundLocationPermission() {
+  if (__DEV__) {
+    console.info("[location] requesting foreground permission");
+  }
   const result = await ExpoLocation.requestForegroundPermissionsAsync();
-  return normalizePermissionStatus(result.status);
+  const status = normalizePermissionStatus(result.status);
+
+  if (__DEV__) {
+    console.info("[location] foreground permission request result", { status });
+  }
+
+  return status;
 }
 
 export async function getCurrentUserLocation(options?: {
@@ -63,21 +81,81 @@ export async function getCurrentUserLocation(options?: {
     const cached = getCachedUserLocation();
 
     if (cached) {
+      if (__DEV__) {
+        console.info("[location] using in-memory cached coordinates", {
+          accuracy: cached.accuracy,
+          latitude: cached.latitude,
+          longitude: cached.longitude,
+        });
+      }
       return cached;
     }
   }
 
+  if (__DEV__) {
+    console.info("[location] location fetch start", {
+      forceRefresh: Boolean(options?.forceRefresh),
+    });
+  }
+
+  if (!options?.forceRefresh) {
+    try {
+      const lastKnown = await ExpoLocation.getLastKnownPositionAsync({
+        maxAge: LOCATION_CACHE_TTL_MS,
+      });
+
+      if (lastKnown?.coords) {
+        cachedCoordinates = {
+          accuracy:
+            typeof lastKnown.coords.accuracy === "number"
+              ? lastKnown.coords.accuracy
+              : null,
+          fetchedAt: Date.now(),
+          latitude: lastKnown.coords.latitude,
+          longitude: lastKnown.coords.longitude,
+        };
+
+        if (__DEV__) {
+          console.info("[location] location fetch success (last known)", {
+            accuracy: cachedCoordinates.accuracy,
+            latitude: cachedCoordinates.latitude,
+            longitude: cachedCoordinates.longitude,
+          });
+        }
+
+        return cachedCoordinates;
+      }
+    } catch (error) {
+      if (__DEV__) {
+        console.warn("[location] last known location lookup failed", {
+          error:
+            error instanceof Error ? error.message : "Unknown location error",
+        });
+      }
+    }
+  }
+
   const result = await ExpoLocation.getCurrentPositionAsync({
-    accuracy: ExpoLocation.Accuracy.Balanced,
+    accuracy: ExpoLocation.Accuracy.High,
   });
 
   cachedCoordinates = {
     accuracy:
-      typeof result.coords.accuracy === "number" ? result.coords.accuracy : null,
+      typeof result.coords.accuracy === "number"
+        ? result.coords.accuracy
+        : null,
     fetchedAt: Date.now(),
     latitude: result.coords.latitude,
     longitude: result.coords.longitude,
   };
+
+  if (__DEV__) {
+    console.info("[location] location fetch success (current)", {
+      accuracy: cachedCoordinates.accuracy,
+      latitude: cachedCoordinates.latitude,
+      longitude: cachedCoordinates.longitude,
+    });
+  }
 
   return cachedCoordinates;
 }

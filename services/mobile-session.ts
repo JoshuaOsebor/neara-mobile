@@ -31,6 +31,12 @@ export type MobileUser = {
   roles: ActiveRole[];
   storePhoneNumber: string;
   storePlan: "basic" | null;
+  /** True when the backend just detected that a Pro subscription expired. */
+  proSubscriptionExpired: boolean;
+  /** ISO date string of when the store subscription expires, or null. */
+  storeSubscriptionExpiresAt: string | null;
+  /** Backend-reported store subscription state: 'active' | 'expired' | 'inactive' | null. */
+  storeSubscriptionStatus: "active" | "expired" | "inactive" | null;
 };
 
 const defaultUser: MobileUser = {
@@ -55,6 +61,9 @@ const defaultUser: MobileUser = {
   roles: ["user"],
   storePlan: null,
   storePhoneNumber: "",
+  proSubscriptionExpired: false,
+  storeSubscriptionExpiresAt: null,
+  storeSubscriptionStatus: null,
 };
 
 const MOBILE_SESSION_STORAGE_KEY = "neara-mobile-session:v1";
@@ -223,6 +232,19 @@ function sanitizeMobileSession(value: unknown): MobileUser | null {
         ? parsed.storePhoneNumber
         : "",
     storePlan: parsed.storePlan === "basic" ? parsed.storePlan : null,
+    proSubscriptionExpired:
+      isAuthenticated && Boolean(parsed.proSubscriptionExpired),
+    storeSubscriptionExpiresAt:
+      isAuthenticated && typeof parsed.storeSubscriptionExpiresAt === "string"
+        ? parsed.storeSubscriptionExpiresAt
+        : null,
+    storeSubscriptionStatus:
+      isAuthenticated &&
+      (parsed.storeSubscriptionStatus === "active" ||
+        parsed.storeSubscriptionStatus === "expired" ||
+        parsed.storeSubscriptionStatus === "inactive")
+        ? parsed.storeSubscriptionStatus
+        : null,
   };
 }
 

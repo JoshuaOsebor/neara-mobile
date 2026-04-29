@@ -20,6 +20,8 @@ type BackendUser = {
   premium_status?: boolean | string | number | null;
   primary_store_id?: number | string | null;
   roles?: string[] | null;
+  premium_expires_at?: string | null;
+  pro_expired?: boolean;
 };
 
 type BackendStore = {
@@ -36,6 +38,8 @@ type BackendStore = {
   phone_number?: string | null;
   state?: string | null;
   store_name?: string | null;
+  subscription_expires_at?: string | null;
+  subscription_status?: string | null;
 };
 
 type AuthResponse = {
@@ -190,9 +194,11 @@ export function buildSessionPatchFromAuthUser(
     user.is_store_owner || hasStoreOwnerRole || user.primary_store_id,
   );
 
-  return {
+  const currentSession = getMobileSession();
+
+  const patch: Partial<MobileUser> = {
     accountType: getAccountType(isPro),
-    authToken: token ?? getMobileSession().authToken,
+    authToken: token ?? currentSession.authToken,
     email: user.email,
     id: String(user.id),
     isAdmin: Boolean(user.is_admin),
@@ -200,22 +206,38 @@ export function buildSessionPatchFromAuthUser(
     isPro,
     isStoreOwner,
     messagesSentCount: Number(user.messages_sent_count ?? 0),
-    name: user.name?.trim() || "",
-    phoneNumber: user.phone_number?.trim() || "",
+    // Preserve stored name/phone when backend returns null or empty so that
+    // a temporary null from the API doesn't wipe a real value from the session.
+    name: user.name?.trim() || currentSession.name || "",
+    phoneNumber: user.phone_number?.trim() || currentSession.phoneNumber || "",
     primaryStoreId:
       user.primary_store_id !== null && user.primary_store_id !== undefined
         ? String(user.primary_store_id)
         : null,
-    primaryStoreAddress: "",
-    primaryStoreCategory: "",
-    primaryStoreImageUrl: "",
-    primaryStoreLatitude: null,
-    primaryStoreLongitude: null,
-    primaryStoreName: "",
     roles: buildActiveRoles(isPro, isStoreOwner),
-    storePhoneNumber: "",
-    storePlan: null,
+    // Track whether the backend just expired a Pro subscription so the UI
+    // can show a renewal prompt instead of the generic upgrade screen.
+    proSubscriptionExpired: Boolean(user.pro_expired),
   };
+
+  // When the user is NOT (or is no longer) a store owner, explicitly clear all
+  // store-specific fields so stale cached data doesn't persist in the session.
+  // For store owners these fields are intentionally omitted here — they will
+  // either be populated by buildSessionPatchFromStore (when the store fetch
+  // succeeds) or left as-is from the hydrated session (when it fails), which
+  // prevents valid cached store data from being wiped on every startup refresh.
+  if (!isStoreOwner) {
+    patch.primaryStoreAddress = "";
+    patch.primaryStoreCategory = "";
+    patch.primaryStoreImageUrl = "";
+    patch.primaryStoreLatitude = null;
+    patch.primaryStoreLongitude = null;
+    patch.primaryStoreName = "";
+    patch.storePhoneNumber = "";
+    patch.storePlan = null;
+  }
+
+  return patch;
 }
 
 export function buildSessionPatchFromStore(
@@ -237,6 +259,13 @@ export function buildSessionPatchFromStore(
     primaryStoreName: store.store_name?.trim() || "",
     storePhoneNumber: store.phone_number?.trim() || "",
     storePlan: "basic",
+    storeSubscriptionStatus:
+      store.subscription_status === "active" ||
+      store.subscription_status === "expired" ||
+      store.subscription_status === "inactive"
+        ? store.subscription_status
+        : null,
+    storeSubscriptionExpiresAt: store.subscription_expires_at ?? null,
   };
 }
 
@@ -511,29 +540,6 @@ export async function fetchOwnerPrimaryStoreFromBackend(token: string) {
   };
 }
 
-export async function upgradeToProWithBackend(token: string) {
-  const result = await requestMobileApi<{
-    user?: BackendUser;
-    message?: string;
-  }>("/auth/roles/pro", {
-    method: "PATCH",
-    token,
-  });
-
-  if (!result.ok || !result.data.user) {
-    return {
-      error: result.ok ? "We couldn't activate Pro right now." : result.error,
-      ok: false as const,
-    };
-  }
-
-  return {
-    message: result.data.message,
-    ok: true as const,
-    user: result.data.user,
-  };
-}
-
 export async function initializeProSubscriptionWithBackend(token: string) {
   const result = await requestMobileApi<ProSubscriptionInitResponse>(
     "/payments/subscriptions/initialize",
@@ -545,6 +551,7 @@ export async function initializeProSubscriptionWithBackend(token: string) {
 
   if (!result.ok || !result.data.reference) {
     return {
+      code: result.code,
       error: result.ok
         ? "We couldn't start your upgrade right now."
         : result.error,
@@ -559,7 +566,7 @@ export async function initializeProSubscriptionWithBackend(token: string) {
     currency: result.data.currency ?? "NGN",
     message: result.data.message,
     ok: true as const,
-    provider: result.data.provider ?? "mock",
+    provider: result.data.provider ?? "paystack",
     reference: result.data.reference,
   };
 }
@@ -583,6 +590,7 @@ export async function verifyProSubscriptionWithBackend(
 
   if (!result.ok || !user) {
     return {
+      code: result.code,
       error: result.ok ? "We couldn't confirm your payment yet." : result.error,
       ok: false as const,
       status: result.status,
@@ -594,6 +602,37 @@ export async function verifyProSubscriptionWithBackend(
     ok: true as const,
     subscription,
     user,
+  };
+}
+
+export async function renewStoreSubscriptionWithBackend(
+  token: string,
+  reference: string,
+) {
+  const result = await requestMobileApi<{
+    message?: string;
+    store_id?: number;
+    subscription_status?: string;
+  }>("/payments/store-subscriptions/renew", {
+    body: { reference },
+    method: "POST",
+    token,
+  });
+
+  if (!result.ok) {
+    return {
+      error:
+        result.error ||
+        "Your store subscription has expired. Renew to make your store visible on the map and continue adding products.",
+      ok: false as const,
+    };
+  }
+
+  return {
+    message: result.data?.message,
+    ok: true as const,
+    storeId: result.data?.store_id,
+    subscriptionStatus: result.data?.subscription_status,
   };
 }
 

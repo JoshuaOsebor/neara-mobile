@@ -49,15 +49,23 @@ function computeHasUnread(conversation, viewerRole) {
   }
 
   const viewerId =
-    viewerRole === "owner" ? Number(conversation.owner_id) : Number(conversation.user_id);
+    viewerRole === "owner"
+      ? Number(conversation.owner_id)
+      : Number(conversation.user_id);
   const lastSenderId = Number(conversation.last_message_sender_id);
 
-  if (!Number.isFinite(viewerId) || !Number.isFinite(lastSenderId) || lastSenderId === viewerId) {
+  if (
+    !Number.isFinite(viewerId) ||
+    !Number.isFinite(lastSenderId) ||
+    lastSenderId === viewerId
+  ) {
     return false;
   }
 
   const readAtValue =
-    viewerRole === "owner" ? conversation.owner_last_read_at : conversation.user_last_read_at;
+    viewerRole === "owner"
+      ? conversation.owner_last_read_at
+      : conversation.user_last_read_at;
   const lastMessageAt = new Date(conversation.last_message_at).getTime();
   const readAt = readAtValue ? new Date(readAtValue).getTime() : null;
 
@@ -109,7 +117,8 @@ function buildConversationSummary(conversation, viewerRole) {
         : Number(conversation.last_message_sender_id),
     has_unread: computeHasUnread(conversation, viewerRole),
     unread_count:
-      conversation.unread_count === null || conversation.unread_count === undefined
+      conversation.unread_count === null ||
+      conversation.unread_count === undefined
         ? computeHasUnread(conversation, viewerRole)
           ? 1
           : 0
@@ -222,7 +231,7 @@ async function ensureViewerCanUseChat(client, viewerId, role) {
       return {
         allowed: false,
         status: 403,
-        message: "Store inbox is for store owners",
+        message: "Store chats are for store owners",
       };
     }
   }
@@ -310,7 +319,11 @@ function buildChatSendPayloadLog({
   };
 }
 
-async function getConversationDetailForViewer(client, conversationId, viewerId) {
+async function getConversationDetailForViewer(
+  client,
+  conversationId,
+  viewerId,
+) {
   const conversation = await getConversationRow(client, conversationId);
 
   if (!conversation) {
@@ -342,16 +355,21 @@ async function getConversationDetailForViewer(client, conversationId, viewerId) 
   const unreadCount = countUnreadMessagesForViewer(
     messagesResult.rows,
     viewerId,
-    viewerRole === "owner" ? conversation.owner_last_read_at : conversation.user_last_read_at,
+    viewerRole === "owner"
+      ? conversation.owner_last_read_at
+      : conversation.user_last_read_at,
   );
 
   return {
     status: "ok",
     conversation: {
-      ...buildConversationSummary({
-        ...conversation,
-        unread_count: unreadCount,
-      }, viewerRole),
+      ...buildConversationSummary(
+        {
+          ...conversation,
+          unread_count: unreadCount,
+        },
+        viewerRole,
+      ),
       messages: messagesResult.rows.map(buildMessage),
     },
   };
@@ -535,7 +553,11 @@ router.get("/:conversationId", authMiddleware, async (req, res) => {
   const client = await pool.connect();
 
   try {
-    const detail = await getConversationDetailForViewer(client, conversationId, viewerId);
+    const detail = await getConversationDetailForViewer(
+      client,
+      conversationId,
+      viewerId,
+    );
 
     if (detail.status === "not_found") {
       return sendError(res, 404, "Conversation not found", {
@@ -544,18 +566,27 @@ router.get("/:conversationId", authMiddleware, async (req, res) => {
     }
 
     if (detail.status === "forbidden") {
-      return sendError(res, 403, "You are not allowed to view this conversation", {
-        message: "You are not allowed to view this conversation",
-      });
+      return sendError(
+        res,
+        403,
+        "You are not allowed to view this conversation",
+        {
+          message: "You are not allowed to view this conversation",
+        },
+      );
     }
 
-    const access = await ensureViewerCanUseChat(client, viewerId, detail.conversation.viewer_role);
+    const access = await ensureViewerCanUseChat(
+      client,
+      viewerId,
+      detail.conversation.viewer_role,
+    );
 
-      if (!access.allowed) {
-        return sendError(res, access.status, access.message, {
-          message: access.message,
-        });
-      }
+    if (!access.allowed) {
+      return sendError(res, access.status, access.message, {
+        message: access.message,
+      });
+    }
 
     logRouteSuccess(req, "chats/detail", 200, {
       conversationId,
@@ -613,7 +644,10 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
       });
     }
 
-    sender.messages_sent_count = await getFreeChatMessagesSentCount(client, viewerId);
+    sender.messages_sent_count = await getFreeChatMessagesSentCount(
+      client,
+      viewerId,
+    );
 
     if (hasReachedFreeChatLimit(sender)) {
       return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
@@ -638,8 +672,8 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
     }
 
     if (Number(store.owner_id) === viewerId) {
-      return sendError(res, 400, "Use the store owner inbox to reply to customers", {
-        message: "Use the store owner inbox to reply to customers",
+      return sendError(res, 400, "Use store chats to reply to customers", {
+        message: "Use store chats to reply to customers",
       });
     }
 
@@ -657,12 +691,15 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
       });
     }
 
-    console.log("[chats/send-to-store] validated payload", buildChatSendPayloadLog({
-      receiverId,
-      senderId: viewerId,
-      storeId,
-      text,
-    }));
+    console.log(
+      "[chats/send-to-store] validated payload",
+      buildChatSendPayloadLog({
+        receiverId,
+        senderId: viewerId,
+        storeId,
+        text,
+      }),
+    );
 
     await client.query("BEGIN");
     transactionOpen = true;
@@ -679,7 +716,10 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
     );
 
     const conversationId = Number(conversationResult.rows[0].id);
-    const updatedSender = await incrementMessagesSentCountIfNeeded(client, sender);
+    const updatedSender = await incrementMessagesSentCountIfNeeded(
+      client,
+      sender,
+    );
     const messageResult = await client.query(
       `
         INSERT INTO messages (conversation_id, sender_id, receiver_id, text)
@@ -704,7 +744,11 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
     await client.query("COMMIT");
     transactionOpen = false;
 
-    const detail = await getConversationDetailForViewer(client, conversationId, viewerId);
+    const detail = await getConversationDetailForViewer(
+      client,
+      conversationId,
+      viewerId,
+    );
 
     console.log("[chats/send-to-store] saved message", {
       conversationId,
@@ -785,9 +829,14 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
     const viewerRole = getViewerRole(conversation, viewerId);
 
     if (!viewerRole) {
-      return sendError(res, 403, "You are not allowed to reply to this conversation", {
-        message: "You are not allowed to reply to this conversation",
-      });
+      return sendError(
+        res,
+        403,
+        "You are not allowed to reply to this conversation",
+        {
+          message: "You are not allowed to reply to this conversation",
+        },
+      );
     }
 
     if (viewerRole === "user") {
@@ -799,7 +848,10 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
         });
       }
 
-      access.viewer.messages_sent_count = await getFreeChatMessagesSentCount(client, viewerId);
+      access.viewer.messages_sent_count = await getFreeChatMessagesSentCount(
+        client,
+        viewerId,
+      );
 
       if (hasReachedFreeChatLimit(access.viewer)) {
         return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
@@ -828,9 +880,14 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
         : Number(conversation.owner_id);
 
     if (!Number.isFinite(receiverId)) {
-      return sendError(res, 400, "This conversation cannot receive replies yet", {
-        message: "This conversation cannot receive replies yet",
-      });
+      return sendError(
+        res,
+        400,
+        "This conversation cannot receive replies yet",
+        {
+          message: "This conversation cannot receive replies yet",
+        },
+      );
     }
 
     if (viewerId === receiverId) {
@@ -839,18 +896,24 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
       });
     }
 
-    console.log("[chats/reply] validated payload", buildChatSendPayloadLog({
-      conversationId,
-      receiverId,
-      senderId: viewerId,
-      text,
-    }));
+    console.log(
+      "[chats/reply] validated payload",
+      buildChatSendPayloadLog({
+        conversationId,
+        receiverId,
+        senderId: viewerId,
+        text,
+      }),
+    );
 
     await client.query("BEGIN");
     transactionOpen = true;
 
     if (viewerRole === "user" && updatedSender) {
-      updatedSender = await incrementMessagesSentCountIfNeeded(client, updatedSender);
+      updatedSender = await incrementMessagesSentCountIfNeeded(
+        client,
+        updatedSender,
+      );
     } else {
       updatedSender = await getUserById(client, viewerId);
     }
@@ -865,7 +928,8 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
     );
 
     const message = messageResult.rows[0];
-    const readColumn = viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
+    const readColumn =
+      viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
 
     await client.query(
       `
@@ -880,7 +944,11 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
     await client.query("COMMIT");
     transactionOpen = false;
 
-    const detail = await getConversationDetailForViewer(client, conversationId, viewerId);
+    const detail = await getConversationDetailForViewer(
+      client,
+      conversationId,
+      viewerId,
+    );
 
     console.log("[chats/reply] saved message", {
       conversationId,
@@ -951,9 +1019,14 @@ router.post("/:conversationId/read", authMiddleware, async (req, res) => {
     const viewerRole = getViewerRole(conversation, viewerId);
 
     if (!viewerRole) {
-      return sendError(res, 403, "You are not allowed to update this conversation", {
-        message: "You are not allowed to update this conversation",
-      });
+      return sendError(
+        res,
+        403,
+        "You are not allowed to update this conversation",
+        {
+          message: "You are not allowed to update this conversation",
+        },
+      );
     }
 
     const access = await ensureViewerCanUseChat(client, viewerId, viewerRole);
@@ -975,8 +1048,10 @@ router.post("/:conversationId/read", authMiddleware, async (req, res) => {
       [conversationId],
     );
 
-    const readAt = latestMessageResult.rows[0]?.created_at || new Date().toISOString();
-    const readColumn = viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
+    const readAt =
+      latestMessageResult.rows[0]?.created_at || new Date().toISOString();
+    const readColumn =
+      viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
 
     await client.query(
       `
@@ -987,7 +1062,11 @@ router.post("/:conversationId/read", authMiddleware, async (req, res) => {
       [conversationId, readAt],
     );
 
-    const detail = await getConversationDetailForViewer(client, conversationId, viewerId);
+    const detail = await getConversationDetailForViewer(
+      client,
+      conversationId,
+      viewerId,
+    );
 
     logRouteSuccess(req, "chats/read", 200, {
       conversationId,

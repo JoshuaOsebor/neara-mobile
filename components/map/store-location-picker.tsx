@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import MapView, {
   Marker,
   type MapPressEvent,
@@ -34,6 +34,10 @@ export function StoreLocationPicker({
   onChange: (coordinates: StoreCoordinates) => void;
   storeName: string;
 }) {
+  const { width } = useWindowDimensions();
+  const isSmallScreen = width < 380;
+  const isNarrowScreen = width < 340;
+
   const region = useMemo(() => buildRegion(coordinates), [coordinates]);
   const [displayRegion, setDisplayRegion] = useState<Region>(region);
 
@@ -50,7 +54,15 @@ export function StoreLocationPicker({
   };
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          borderRadius: isSmallScreen ? 20 : 24,
+          height: isSmallScreen ? 280 : 320,
+        },
+      ]}
+    >
       <MapView
         initialRegion={region}
         mapType="standard"
@@ -68,11 +80,34 @@ export function StoreLocationPicker({
         ) : null}
       </MapView>
 
-      <View style={styles.overlay}>
+      <View
+        style={[
+          styles.overlay,
+          {
+            borderRadius: isSmallScreen ? 14 : 18,
+            left: isNarrowScreen ? 10 : 16,
+            paddingHorizontal: isSmallScreen ? 12 : 16,
+            paddingVertical: isSmallScreen ? 10 : 14,
+            right: isNarrowScreen ? 10 : 16,
+            top: isSmallScreen ? 10 : 16,
+          },
+        ]}
+      >
         <Text style={styles.overlayTitle}>
           {coordinates ? "Store pin set" : "Place store pin"}
         </Text>
-        <Text style={styles.overlayText}>
+        <Text
+          style={[
+            styles.overlayText,
+            isSmallScreen
+              ? {
+                  fontSize: 12,
+                  lineHeight: 17,
+                  marginTop: 4,
+                }
+              : null,
+          ]}
+        >
           {coordinates
             ? address ||
               storeName ||

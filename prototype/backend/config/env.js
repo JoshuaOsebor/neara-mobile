@@ -71,11 +71,9 @@ module.exports = {
   payment: {
     amountKobo: readInt("PRO_SUBSCRIPTION_AMOUNT_KOBO", 100000),
     currency: readEnv("PRO_SUBSCRIPTION_CURRENCY", "NGN"),
-    provider: readEnv("PAYMENT_PROVIDER", "mock").toLowerCase(),
+    provider: readEnv("PAYMENT_PROVIDER", "paystack").toLowerCase(),
     paystackSecretKey: readEnv("PAYSTACK_SECRET_KEY"),
     paystackPlanCode: readEnv("PAYSTACK_PLAN_CODE"),
-    stripePriceId: readEnv("STRIPE_PRICE_ID"),
-    stripeSecretKey: readEnv("STRIPE_SECRET_KEY"),
     successUrl: readEnv(
       "PAYMENT_SUCCESS_URL",
       "https://example.com/payments/success",

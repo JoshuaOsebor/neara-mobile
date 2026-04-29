@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -62,6 +63,9 @@ const SearchResultRow = memo(function SearchResultRow({
 
 export default function SearchTab() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isSmallScreen = width < 380;
+  const horizontalInset = width < 340 ? 14 : isSmallScreen ? 16 : 20;
   const params = useLocalSearchParams<{ q?: string }>();
   const initialQuery = String(params.q || "").trim();
   const [query, setQuery] = useState(initialQuery);
@@ -190,7 +194,16 @@ export default function SearchTab() {
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
       <StatusBar style="light" />
       <View style={styles.screen}>
-        <View style={styles.searchTopBar}>
+        <View
+          style={[
+            styles.searchTopBar,
+            {
+              paddingHorizontal: horizontalInset,
+              paddingBottom: isSmallScreen ? 12 : 16,
+              paddingTop: isSmallScreen ? 8 : 12,
+            },
+          ]}
+        >
           <BackPillButton fallbackHref="/(tabs)/home" />
 
           <View style={styles.searchShell}>
@@ -210,7 +223,15 @@ export default function SearchTab() {
 
         <View style={styles.resultsContainer}>
           {recentSearches.length > 0 ? (
-            <View style={styles.recentSearchesCard}>
+            <View
+              style={[
+                styles.recentSearchesCard,
+                {
+                  marginHorizontal: horizontalInset,
+                  paddingHorizontal: isSmallScreen ? 14 : 20,
+                },
+              ]}
+            >
               <View style={styles.recentSearchesHeader}>
                 <Text style={styles.recentSearchesLabel}>RECENT</Text>
                 <TouchableOpacity
@@ -238,15 +259,32 @@ export default function SearchTab() {
           ) : null}
 
           {showIdle ? (
-            <View style={styles.idleContent}>
-              <Text style={styles.idleTitle}>Search</Text>
+            <View
+              style={[
+                styles.idleContent,
+                { paddingHorizontal: isSmallScreen ? 26 : 40 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.idleTitle,
+                  isSmallScreen ? styles.idleTitleSmall : null,
+                ]}
+              >
+                Search
+              </Text>
               <Text style={styles.idleSubtitle}>Stores and products</Text>
             </View>
           ) : (
             <FlatList
               data={results}
               ListEmptyComponent={ListEmptyComponent}
-              contentContainerStyle={styles.resultsList}
+              contentContainerStyle={[
+                styles.resultsList,
+                {
+                  paddingHorizontal: horizontalInset,
+                },
+              ]}
               initialNumToRender={6}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
@@ -341,6 +379,10 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     textAlign: "center",
     lineHeight: 32,
+  },
+  idleTitleSmall: {
+    fontSize: 24,
+    lineHeight: 28,
   },
   idleSubtitle: {
     color: theme.colors.mutedText,

@@ -36,6 +36,7 @@ export type MobileApiResult<T> =
       url: string;
     }
   | {
+      code?: string;
       data?: T | null;
       error: string;
       ok: false;
@@ -142,7 +143,8 @@ function sanitizeBackendErrorMessage(status: number, message?: string | null) {
 
   if (
     lowercaseMessage.includes("for store owners") ||
-    lowercaseMessage.includes("store inbox is for store owners")
+    lowercaseMessage.includes("store inbox is for store owners") ||
+    lowercaseMessage.includes("store chats are for store owners")
   ) {
     return "This feature is only available to store owners.";
   }
@@ -286,7 +288,7 @@ function cleanupInflightGetRequests() {
 }
 
 function parseJsonResponse<T>(rawText: string): {
-  data: (T & { message?: string; error?: string }) | null;
+  data: (T & { code?: string; message?: string; error?: string }) | null;
   error?: string;
 } {
   const normalizedText = rawText.trim();
@@ -298,6 +300,7 @@ function parseJsonResponse<T>(rawText: string): {
   try {
     return {
       data: JSON.parse(normalizedText) as T & {
+        code?: string;
         message?: string;
         error?: string;
       },
@@ -471,6 +474,10 @@ async function executeMobileApiRequest<T>({
           }
 
           return {
+            code:
+              parsed.data && typeof parsed.data === "object"
+                ? parsed.data.code
+                : undefined,
             data: (parsed.data ?? null) as T | null,
             error: buildHttpStatusErrorMessage(
               response.status,

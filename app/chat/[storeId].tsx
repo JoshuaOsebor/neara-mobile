@@ -13,6 +13,10 @@ import {
   type ChatConversationDetail,
   type ChatMessage,
 } from "@/services/chat-api";
+import {
+  loadHiddenMessageIds,
+  persistHiddenMessageIds,
+} from "@/services/chat-local-visibility";
 import { buildChatRequestMessage } from "@/services/chat-request";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import {
@@ -30,6 +34,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
+  Alert,
+  Animated,
   Dimensions,
   KeyboardAvoidingView,
   Platform,
@@ -114,6 +120,13 @@ export default function ChatThreadScreen() {
   const [optimisticMessages, setOptimisticMessages] = useState<DraftBubble[]>(
     [],
   );
+  const [hiddenMessageIds, setHiddenMessageIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const deleteAnimationsRef = useRef(new Map<string, Animated.Value>());
 
   const storeId = params.storeId as string;
   const conversationId =
@@ -469,6 +482,170 @@ export default function ChatThreadScreen() {
     ),
   ];
   const threadTitle = storeName || "Store";
+  const activeThreadKey = conversation?.id
+    ? `conversation:${conversation.id}`
+    : conversationId
+      ? `conversation:${conversationId}`
+      : `store:${storeId}`;
+
+  const getMessageId = (message: ChatMessage | DraftBubble) => {
+    if (!("id" in message) || message.id === null || message.id === undefined) {
+      return null;
+    }
+
+    const normalized = String(message.id).trim();
+    return normalized ? normalized : null;
+  };
+
+  const visibleMessages = renderedMessages.filter((message) => {
+    const id = getMessageId(message);
+
+    if (!id) {
+      return true;
+    }
+
+    if (deletingMessageIds.has(id)) {
+      return true;
+    }
+
+    return !hiddenMessageIds.has(id);
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrateHiddenMessages() {
+      if (!session.id) {
+        setHiddenMessageIds(new Set());
+        return;
+      }
+
+      const storedIds = await loadHiddenMessageIds(session.id, activeThreadKey);
+
+      if (cancelled) {
+        return;
+      }
+
+      setHiddenMessageIds(new Set(storedIds));
+    }
+
+    void hydrateHiddenMessages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeThreadKey, session.id]);
+
+  const persistHiddenIdsState = (nextHiddenIds: Set<string>) => {
+    if (!session.id) {
+      return;
+    }
+
+    void persistHiddenMessageIds(
+      session.id,
+      activeThreadKey,
+      Array.from(nextHiddenIds),
+    );
+  };
+
+  const hideMessageForCurrentUser = (messageId: string) => {
+    setHiddenMessageIds((current) => {
+      if (current.has(messageId)) {
+        return current;
+      }
+
+      const next = new Set(current);
+      next.add(messageId);
+      persistHiddenIdsState(next);
+      return next;
+    });
+  };
+
+  const animateAndDeleteMessageForMe = (message: ChatMessage | DraftBubble) => {
+    const messageId = getMessageId(message);
+
+    if (!messageId) {
+      return;
+    }
+
+    const existingAnimation = deleteAnimationsRef.current.get(messageId);
+
+    if (existingAnimation) {
+      return;
+    }
+
+    const opacity = new Animated.Value(1);
+    deleteAnimationsRef.current.set(messageId, opacity);
+    setDeletingMessageIds((current) => {
+      const next = new Set(current);
+      next.add(messageId);
+      return next;
+    });
+
+    Animated.timing(opacity, {
+      duration: 220,
+      toValue: 0,
+      useNativeDriver: true,
+    }).start(() => {
+      deleteAnimationsRef.current.delete(messageId);
+      setDeletingMessageIds((current) => {
+        const next = new Set(current);
+        next.delete(messageId);
+        return next;
+      });
+      hideMessageForCurrentUser(messageId);
+    });
+  };
+
+  const handleMessageLongPress = (message: ChatMessage | DraftBubble) => {
+    const messageId = getMessageId(message);
+
+    if (!messageId) {
+      Alert.alert(
+        "Unavailable",
+        "This message cannot be deleted on this device.",
+      );
+      return;
+    }
+
+    Alert.alert("Message options", "Delete this message for you?", [
+      { style: "cancel", text: "Cancel" },
+      {
+        style: "destructive",
+        text: "Delete",
+        onPress: () => animateAndDeleteMessageForMe(message),
+      },
+    ]);
+  };
+
+  const handleClearChatForMe = () => {
+    Alert.alert("Clear chat?", "This clears messages only for you.", [
+      { style: "cancel", text: "Cancel" },
+      {
+        style: "destructive",
+        text: "Clear",
+        onPress: () => {
+          const idsToHide = renderedMessages
+            .map((message) => getMessageId(message))
+            .filter((id): id is string => Boolean(id));
+
+          const nextHidden = new Set(hiddenMessageIds);
+          idsToHide.forEach((id) => nextHidden.add(id));
+          setHiddenMessageIds(nextHidden);
+          persistHiddenIdsState(nextHidden);
+          setOptimisticMessages([]);
+          setDeletingMessageIds(new Set());
+          deleteAnimationsRef.current.clear();
+        },
+      },
+    ]);
+  };
+
+  useEffect(() => {
+    return () => {
+      deleteAnimationsRef.current.clear();
+    };
+  }, []);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.container}>
@@ -482,6 +659,14 @@ export default function ChatThreadScreen() {
           <View style={styles.headerWrap}>
             <View style={styles.headerTopRow}>
               <BackPillButton fallbackHref="/(tabs)/chats" />
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={handleClearChatForMe}
+                style={styles.headerClearButton}
+              >
+                <Ionicons color="#BFD0FF" name="trash-outline" size={16} />
+                <Text style={styles.headerClearButtonText}>Clear chat</Text>
+              </TouchableOpacity>
             </View>
 
             <TouchableOpacity
@@ -536,7 +721,7 @@ export default function ChatThreadScreen() {
               style={styles.messagesContainer}
               contentContainerStyle={[
                 styles.messagesContent,
-                !renderedMessages.length && styles.messagesContentEmpty,
+                !visibleMessages.length && styles.messagesContentEmpty,
               ]}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -595,7 +780,7 @@ export default function ChatThreadScreen() {
                 </View>
               ) : null}
 
-              {!isLoading && !errorMessage && !renderedMessages.length ? (
+              {!isLoading && !errorMessage && !visibleMessages.length ? (
                 <View style={styles.emptyThreadState}>
                   <View style={styles.emptyThreadCard}>
                     <Text style={styles.emptyThreadEyebrow}>Conversation</Text>
@@ -607,14 +792,18 @@ export default function ChatThreadScreen() {
                 </View>
               ) : null}
 
-              {renderedMessages.map(
+              {visibleMessages.map(
                 (message: ChatMessage | DraftBubble, index) => {
+                  const messageId = getMessageId(message);
+                  const deleteAnimation = messageId
+                    ? deleteAnimationsRef.current.get(messageId)
+                    : null;
                   const isOwn = String(message.sender_id) === session.id;
                   const previousMessage =
-                    index > 0 ? renderedMessages[index - 1] : null;
+                    index > 0 ? visibleMessages[index - 1] : null;
                   const nextMessage =
-                    index < renderedMessages.length - 1
-                      ? renderedMessages[index + 1]
+                    index < visibleMessages.length - 1
+                      ? visibleMessages[index + 1]
                       : null;
                   const startsNewDay =
                     !previousMessage ||
@@ -629,7 +818,7 @@ export default function ChatThreadScreen() {
                     String(nextMessage.sender_id) !==
                       String(message.sender_id) ||
                     !isSameDay(nextMessage.created_at, message.created_at);
-                  const hasLaterIncomingMessage = renderedMessages
+                  const hasLaterIncomingMessage = visibleMessages
                     .slice(index + 1)
                     .some(
                       (nextItem) =>
@@ -641,12 +830,29 @@ export default function ChatThreadScreen() {
                       ? "sending"
                       : hasLaterIncomingMessage
                         ? "read"
-                        : index === renderedMessages.length - 1 && isOwn
+                        : index === visibleMessages.length - 1 && isOwn
                           ? "delivered"
                           : "sent";
 
                   return (
-                    <View key={message.id}>
+                    <Animated.View
+                      key={message.id}
+                      style={
+                        deleteAnimation
+                          ? {
+                              opacity: deleteAnimation,
+                              transform: [
+                                {
+                                  scale: deleteAnimation.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [0.94, 1],
+                                  }),
+                                },
+                              ],
+                            }
+                          : undefined
+                      }
+                    >
                       {startsNewDay ? (
                         <View style={styles.dateSeparatorWrap}>
                           <View style={styles.dateSeparatorLine} />
@@ -656,7 +862,10 @@ export default function ChatThreadScreen() {
                           <View style={styles.dateSeparatorLine} />
                         </View>
                       ) : null}
-                      <View
+                      <TouchableOpacity
+                        activeOpacity={0.92}
+                        delayLongPress={240}
+                        onLongPress={() => handleMessageLongPress(message)}
                         style={
                           isOwn ? styles.messageRowOwn : styles.messageRowOther
                         }
@@ -726,8 +935,8 @@ export default function ChatThreadScreen() {
                             </View>
                           ) : null}
                         </View>
-                      </View>
-                    </View>
+                      </TouchableOpacity>
+                    </Animated.View>
                   );
                 },
               )}
@@ -794,7 +1003,23 @@ const styles = StyleSheet.create({
   headerTopRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-start",
+    justifyContent: "space-between",
+  },
+  headerClearButton: {
+    alignItems: "center",
+    backgroundColor: "rgba(17,26,45,0.78)",
+    borderColor: "rgba(255,255,255,0.1)",
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  headerClearButtonText: {
+    color: theme.colors.text,
+    fontSize: 12,
+    fontWeight: "700",
   },
   headerCard: {
     overflow: "hidden",

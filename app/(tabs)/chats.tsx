@@ -115,7 +115,7 @@ export default function ChatsTab() {
             <View style={styles.headerLeft}>
               <BackPillButton fallbackHref="/(tabs)/profile" />
               <View>
-                <Text style={styles.headerTitle}>Messages</Text>
+                <Text style={styles.headerTitle}>Chats</Text>
               </View>
             </View>
 

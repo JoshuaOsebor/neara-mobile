@@ -473,7 +473,7 @@ function normalizeVariantDrafts(variants) {
 
 async function getOwnedStoreForUpdate(client, storeId, userId) {
   const storeResult = await client.query(
-    "SELECT id, owner_id, store_name FROM stores WHERE id = $1 FOR UPDATE",
+    "SELECT id, owner_id, store_name, subscription_status, subscription_expires_at FROM stores WHERE id = $1 FOR UPDATE",
     [storeId],
   );
 
@@ -493,6 +493,23 @@ async function getOwnedStoreForUpdate(client, storeId, userId) {
     return {
       error: {
         message: "You are not allowed to add products to this store",
+        status: 403,
+      },
+      store: null,
+    };
+  }
+
+  // Enforce backend-controlled subscription: expired stores cannot add products.
+  const isSubscriptionActive =
+    store.subscription_status === "active" &&
+    store.subscription_expires_at &&
+    new Date(store.subscription_expires_at) > new Date();
+
+  if (!isSubscriptionActive) {
+    return {
+      error: {
+        message:
+          "Your store subscription has expired. Renew to make your store visible on the map and continue adding products.",
         status: 403,
       },
       store: null,

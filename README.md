@@ -31,17 +31,19 @@ Frontend-backend calls are centralized in `services/api.ts`.
 
 Set environment variables in `.env`:
 
-- `EXPO_PUBLIC_API_ENV=development|production`
-- `EXPO_PUBLIC_API_URL` for production
+- `EXPO_PUBLIC_API_ENV=development`
 - `EXPO_PUBLIC_API_URL_DEV_WEB` for web development
 - `EXPO_PUBLIC_API_URL_DEV_MOBILE` for native development
 
 Resolution behavior:
 
-- Production mode uses `EXPO_PUBLIC_API_URL` only and rejects loopback hosts.
 - Web development uses `EXPO_PUBLIC_API_URL_DEV_WEB`.
 - Native development uses `EXPO_PUBLIC_API_URL_DEV_MOBILE`.
 - The client fails fast when the required URL for the active mode is missing.
+
+Optional for later deployment:
+
+- Set `EXPO_PUBLIC_API_ENV=production` and provide `EXPO_PUBLIC_API_URL`.
 
 Reliability guarantees from the shared client:
 

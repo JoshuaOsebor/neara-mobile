@@ -139,7 +139,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
         ? "/store/chats"
         : "/store/chats/locked"
       : "/(tabs)/chats";
-    const chatLabel = session.isStoreOwner ? "Inbox" : "Chats";
+    const chatLabel = "Chats";
     const items: DrawerItem[] = [
       { href: "/(tabs)/profile", icon: "person-outline", label: "Profile" },
       ...(session.isAdmin

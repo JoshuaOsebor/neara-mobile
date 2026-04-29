@@ -1,5 +1,11 @@
 import { memo } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from "react-native";
 
 import { AppImage } from "@/components/ui/app-image";
 import { theme } from "@/constants/theme";
@@ -42,14 +48,22 @@ function SavedStoreCardComponent({
   onUnsave: () => void;
   store: SavedStoreRecord;
 }) {
+  const { width } = useWindowDimensions();
+  const isNarrowScreen = width < 340;
+
   return (
     <View style={styles.card}>
       <TouchableOpacity
         activeOpacity={0.88}
         onPress={onOpen}
-        style={styles.linkRow}
+        style={[styles.linkRow, isNarrowScreen ? styles.linkRowNarrow : null]}
       >
-        <View style={styles.imageWrap}>
+        <View
+          style={[
+            styles.imageWrap,
+            isNarrowScreen ? styles.imageWrapNarrow : null,
+          ]}
+        >
           {store.image_url ? (
             <AppImage
               contentFit="cover"
@@ -65,7 +79,12 @@ function SavedStoreCardComponent({
           )}
         </View>
 
-        <View style={styles.contentWrap}>
+        <View
+          style={[
+            styles.contentWrap,
+            isNarrowScreen ? styles.contentWrapNarrow : null,
+          ]}
+        >
           <View style={styles.titleRow}>
             <Text numberOfLines={1} style={styles.storeName}>
               {store.store_name}
@@ -109,6 +128,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 14,
   },
+  linkRowNarrow: {
+    alignItems: "flex-start",
+    flexWrap: "wrap",
+    gap: 10,
+  },
   imageWrap: {
     alignSelf: "flex-start",
     backgroundColor: "#111827",
@@ -118,6 +142,10 @@ const styles = StyleSheet.create({
     height: 72,
     overflow: "hidden",
     width: 72,
+  },
+  imageWrapNarrow: {
+    height: 62,
+    width: 62,
   },
   storeImage: {
     height: "100%",
@@ -137,6 +165,9 @@ const styles = StyleSheet.create({
   contentWrap: {
     flex: 1,
     minWidth: 0,
+  },
+  contentWrapNarrow: {
+    flexBasis: "100%",
   },
   titleRow: {
     alignItems: "center",

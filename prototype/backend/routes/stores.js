@@ -147,14 +147,11 @@ async function queryAllPublicStores({ latitude, longitude, hasLocation }) {
         s.latitude,
         s.longitude,
         s.phone_number,
-        s.image_url AS image_url,
-        COALESCE(
-          (
-            SELECT jsonb_agg(image_item)
-            FROM jsonb_array_elements_text(COALESCE(s.header_images, '[]'::jsonb)) AS image_item
-          ),
-          '[]'::jsonb
-        ) AS header_images,
+        CASE
+          WHEN s.image_url ILIKE 'data:%' THEN NULL
+          ELSE s.image_url
+        END AS image_url,
+        '[]'::jsonb AS header_images,
         s.description,
         CASE
           WHEN $3::boolean THEN (
@@ -177,6 +174,8 @@ async function queryAllPublicStores({ latitude, longitude, hasLocation }) {
         s.is_suspended = FALSE
         AND s.latitude IS NOT NULL
         AND s.longitude IS NOT NULL
+        AND s.subscription_status = 'active'
+        AND s.subscription_expires_at > NOW()
       ORDER BY distance_km ASC NULLS LAST, store_name ASC
     `,
     [latitude, longitude, Boolean(hasLocation)],
@@ -311,7 +310,7 @@ router.post("/", storeWriteLimiter, authMiddleware, async (req, res) => {
       await client.query("ROLLBACK");
       transactionOpen = false;
       return res.status(409).json({
-        message: AUTH_MESSAGES.signup.emailExists,
+        message: "You already have a registered store.",
         store: normalizeStoreRecord(existingStoreResult.rows[0]),
       });
     }
@@ -327,8 +326,8 @@ router.post("/", storeWriteLimiter, authMiddleware, async (req, res) => {
 
     const newStore = await client.query(
       `INSERT INTO stores
-       (owner_id, store_name, category, address, state, country, delivery_available, latitude, longitude, phone_number, image_url, header_images, description)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       (owner_id, store_name, category, address, state, country, delivery_available, latitude, longitude, phone_number, image_url, header_images, description, subscription_status, subscription_expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active', NOW() + INTERVAL '1 month')
        RETURNING *`,
       [
         ownerId,
@@ -363,7 +362,7 @@ router.post("/", storeWriteLimiter, authMiddleware, async (req, res) => {
     console.error(error);
     if (error?.code === "23505") {
       return res.status(409).json({
-        message: AUTH_MESSAGES.signup.emailExists,
+        message: "You already have a registered store.",
       });
     }
     res.status(500).json({
@@ -411,7 +410,6 @@ router.get("/owner/me", authMiddleware, async (req, res) => {
 // Get all public stores for map display
 router.get("/", async (req, res) => {
   try {
-    console.debug("stores/ list");
     const cacheKey = buildPublicStoreCacheKey("stores", req);
     const cachedPayload = publicStoreCache.get(cacheKey);
 

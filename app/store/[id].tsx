@@ -1907,8 +1907,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   gridActionButton: {
-    width: "48%",
+    flexBasis: "48%",
+    flexGrow: 1,
     minHeight: 48,
+    minWidth: 132,
     borderRadius: 16,
     borderWidth: 1,
     alignItems: "center",
@@ -2044,7 +2046,7 @@ const styles = StyleSheet.create({
   },
   categoryWrap: {
     flexDirection: "row",
-    flexWrap: "nowrap",
+    flexWrap: "wrap",
     gap: 8,
   },
   categoryChip: {
@@ -2137,7 +2139,9 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
   },
   productTopRow: {
+    alignItems: "flex-start",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 12,
   },
   productImage: {
@@ -2193,7 +2197,8 @@ const styles = StyleSheet.create({
   },
   imageModalImage: {
     width: "100%",
-    height: 360,
+    aspectRatio: 1,
+    maxHeight: 360,
     borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.12)",
   },
@@ -2203,6 +2208,7 @@ const styles = StyleSheet.create({
   },
   productTopHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     gap: 12,
   },
@@ -2226,6 +2232,7 @@ const styles = StyleSheet.create({
   },
   ownerActionRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     marginTop: 12,
   },
@@ -2280,7 +2287,8 @@ const styles = StyleSheet.create({
   },
   variantRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     gap: 12,
     borderRadius: 18,
@@ -2306,8 +2314,9 @@ const styles = StyleSheet.create({
   variantActionWrap: {
     alignItems: "center",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 12,
-    marginLeft: 12,
+    marginLeft: 0,
   },
   variantPriceText: {
     color: "#cbe8ff",
@@ -2322,7 +2331,8 @@ const styles = StyleSheet.create({
   askButton: {
     alignItems: "center",
     justifyContent: "center",
-    minWidth: 132,
+    maxWidth: "100%",
+    minWidth: 104,
     minHeight: 44,
     borderRadius: 14,
     borderWidth: 1,

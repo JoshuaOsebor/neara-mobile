@@ -1,11 +1,12 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -14,6 +15,7 @@ import RNMapView, {
   PROVIDER_DEFAULT,
   type Region,
 } from "react-native-maps";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { theme } from "@/constants/theme";
 import {
@@ -259,6 +261,8 @@ const StoreMapMarker = memo(function StoreMapMarker({
   longitude: number;
   onPress: (storeId: string) => void;
 }) {
+  const handlePress = useCallback(() => onPress(id), [id, onPress]);
+
   return (
     <Marker
       anchor={{ x: 0.5, y: 1 }}
@@ -266,8 +270,8 @@ const StoreMapMarker = memo(function StoreMapMarker({
         latitude,
         longitude,
       }}
-      onPress={() => onPress(id)}
-      tracksViewChanges={false}
+      onPress={handlePress}
+      tracksViewChanges
     >
       <View style={styles.storeMarkerWrap}>
         <View
@@ -335,14 +339,31 @@ export function NearaMapView({
   style?: ViewStyle;
 }) {
   const mapRef = useRef<RNMapView | null>(null);
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const isSmallScreen = windowWidth < 380;
+  const overlayHorizontalInset =
+    windowWidth < 340 ? 10 : isSmallScreen ? 12 : 16;
+  const fitHorizontalPadding = Math.max(
+    24,
+    Math.min(48, Math.round(windowWidth * 0.12)),
+  );
+  const fitTopPadding = Math.max(76, insets.top + (isSmallScreen ? 72 : 88));
+  const fitBottomPadding = isSmallScreen ? 132 : 160;
   const userPulse = useRef(new Animated.Value(0)).current;
+  const [isMapReady, setIsMapReady] = useState(false);
   const [userInteracted, setUserInteracted] = useState(false);
+  const [storeUpdateTrigger, setStoreUpdateTrigger] = useState(0);
+  const [markerRenderNonce, setMarkerRenderNonce] = useState(0);
   const hasMountedRef = useRef(false);
   const hasSettledInitialRegionRef = useRef(false);
   const lastAppliedStoreFitKeyRef = useRef("");
   const programmaticMoveRef = useRef(false);
   const mapInteractionActiveRef = useRef(false);
   const mapMoveEndTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const markerRecoveryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const region = useMemo(
@@ -356,53 +377,73 @@ export function NearaMapView({
 
     return buildRegion(focusedCoordinates);
   }, [focusedCoordinates]);
-  const renderableStores = useMemo(
-    () =>
-      buildDisplayStores(
-        (stores ?? [])
-          .map((store) => {
-            const latitude =
-              typeof store.latitude === "number"
-                ? store.latitude
-                : store.latitude !== null && store.latitude !== undefined
-                  ? Number(store.latitude)
-                  : null;
-            const longitude =
-              typeof store.longitude === "number"
-                ? store.longitude
-                : store.longitude !== null && store.longitude !== undefined
-                  ? Number(store.longitude)
-                  : null;
+  const renderableStores = useMemo(() => {
+    const inputStores = stores ?? [];
+    const mappedStores = inputStores
+      .map((store) => {
+        const latitude =
+          typeof store.latitude === "number"
+            ? store.latitude
+            : store.latitude !== null && store.latitude !== undefined
+              ? Number(store.latitude)
+              : null;
+        const longitude =
+          typeof store.longitude === "number"
+            ? store.longitude
+            : store.longitude !== null && store.longitude !== undefined
+              ? Number(store.longitude)
+              : null;
 
-            if (
-              store.id === null ||
-              store.id === undefined ||
-              !Number.isFinite(latitude) ||
-              !Number.isFinite(longitude)
-            ) {
-              return null;
-            }
+        if (
+          store.id === null ||
+          store.id === undefined ||
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude)
+        ) {
+          if (__DEV__) {
+            console.warn("[map] filtering out store with invalid coords", {
+              storeId: store.id,
+              latitude,
+              longitude,
+              storeLatitudeType: typeof store.latitude,
+              storeLongitudeType: typeof store.longitude,
+            });
+          }
+          return null;
+        }
 
-            return {
-              id: String(store.id),
-              latitude: Number(latitude),
-              longitude: Number(longitude),
-              originalId: String(store.id),
-            };
-          })
-          .filter(
-            (
-              value,
-            ): value is {
-              id: string;
-              latitude: number;
-              longitude: number;
-              originalId: string;
-            } => value !== null,
-          ),
-      ),
-    [stores],
-  );
+        return {
+          id: String(store.id),
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+          originalId: String(store.id),
+        };
+      })
+      .filter(
+        (
+          value,
+        ): value is {
+          id: string;
+          latitude: number;
+          longitude: number;
+          originalId: string;
+        } => value !== null,
+      );
+
+    const displayStores = buildDisplayStores(mappedStores);
+
+    if (__DEV__) {
+      console.info("[map] renderableStores computed", {
+        inputStoreCount: inputStores.length,
+        validStoreCount: mappedStores.length,
+        displayStoreCount: displayStores.length,
+        filteredOutCount: inputStores.length - mappedStores.length,
+        displayStoreIds: displayStores.map((s) => s.id),
+      });
+    }
+
+    return displayStores;
+  }, [stores]);
   const adjustedRenderableStores = useMemo(() => {
     if (
       !coordinates ||
@@ -410,10 +451,20 @@ export function NearaMapView({
       !currentUserId ||
       renderableStores.length === 0
     ) {
+      if (__DEV__ && renderableStores.length === 0) {
+        console.info("[map] adjustedRenderableStores skipping adjustment", {
+          reason:
+            renderableStores.length === 0 ? "no stores" : "store owner check",
+          renderableStoreCount: renderableStores.length,
+          hasCoordinates: !!coordinates,
+          isStoreOwner,
+          hasCurrentUserId: !!currentUserId,
+        });
+      }
       return renderableStores;
     }
 
-    return renderableStores.map((store) => {
+    const adjusted = renderableStores.map((store) => {
       const isUserStore = store.originalId === currentUserId;
 
       if (!isUserStore) {
@@ -447,6 +498,15 @@ export function NearaMapView({
         displayLongitude: offsetCoordinate.longitude,
       };
     });
+
+    if (__DEV__) {
+      console.info("[map] adjustedRenderableStores computed", {
+        inputCount: renderableStores.length,
+        outputCount: adjusted.length,
+      });
+    }
+
+    return adjusted;
   }, [coordinates, currentUserId, isStoreOwner, renderableStores]);
   const validStoreCoordinates = useMemo(
     () =>
@@ -459,6 +519,16 @@ export function NearaMapView({
       ),
     [adjustedRenderableStores],
   );
+  const markerSetSignature = useMemo(
+    () =>
+      validStoreCoordinates
+        .map(
+          (store) =>
+            `${store.id}:${store.latitude.toFixed(5)}:${store.longitude.toFixed(5)}`,
+        )
+        .join("|"),
+    [validStoreCoordinates],
+  );
   const status = useMemo(
     () =>
       buildStatusContent({
@@ -470,6 +540,10 @@ export function NearaMapView({
   );
 
   useEffect(() => {
+    if (!isMapReady) {
+      return;
+    }
+
     if (focusedRegion && !userInteracted) {
       if (hasMountedRef.current) {
         programmaticMoveRef.current = true;
@@ -484,9 +558,19 @@ export function NearaMapView({
         mapRef.current?.animateToRegion(region, 320);
       }
     }
-  }, [focusedRegion, region, userInteracted, disableUserLocationRecenter]);
+  }, [
+    disableUserLocationRecenter,
+    focusedRegion,
+    isMapReady,
+    region,
+    userInteracted,
+  ]);
 
   useEffect(() => {
+    if (!isMapReady) {
+      return;
+    }
+
     if (!region || mapRecenterKey === 0) {
       return;
     }
@@ -494,11 +578,23 @@ export function NearaMapView({
     setUserInteracted(false);
     programmaticMoveRef.current = true;
     mapRef.current?.animateToRegion(region, 420);
-  }, [mapRecenterKey, region]);
+  }, [isMapReady, mapRecenterKey, region]);
 
   useEffect(() => {
+    if (__DEV__) {
+      console.info("[map] fit effect triggered", {
+        isMapReady,
+        userInteracted,
+        hasFocusedRegion: !!focusedRegion,
+        storeCount: validStoreCoordinates.length,
+        storeUpdateTrigger,
+        lastFitKey:
+          lastAppliedStoreFitKeyRef.current?.slice(0, 40) || "(empty)",
+      });
+    }
+
     if (
-      !hasMountedRef.current ||
+      !isMapReady ||
       userInteracted ||
       focusedRegion ||
       validStoreCoordinates.length === 0
@@ -514,7 +610,16 @@ export function NearaMapView({
       .join("|");
 
     if (!nextFitKey || lastAppliedStoreFitKeyRef.current === nextFitKey) {
+      if (__DEV__) {
+        console.info("[map] fit skipped (key unchanged)");
+      }
       return;
+    }
+
+    if (__DEV__) {
+      console.info("[map] calling fitToCoordinates", {
+        storeCount: validStoreCoordinates.length,
+      });
     }
 
     lastAppliedStoreFitKeyRef.current = nextFitKey;
@@ -522,6 +627,7 @@ export function NearaMapView({
 
     requestAnimationFrame(() => {
       if (!mapRef.current) {
+        if (__DEV__) console.info("[map] fitToCoordinates skipped: no mapRef");
         return;
       }
 
@@ -541,14 +647,23 @@ export function NearaMapView({
       mapRef.current.fitToCoordinates(validStoreCoordinates, {
         animated: true,
         edgePadding: {
-          bottom: 160,
-          left: 48,
-          right: 48,
-          top: 96,
+          bottom: fitBottomPadding,
+          left: fitHorizontalPadding,
+          right: fitHorizontalPadding,
+          top: fitTopPadding,
         },
       });
     });
-  }, [focusedRegion, userInteracted, validStoreCoordinates]);
+  }, [
+    fitBottomPadding,
+    fitHorizontalPadding,
+    fitTopPadding,
+    focusedRegion,
+    isMapReady,
+    storeUpdateTrigger,
+    userInteracted,
+    validStoreCoordinates,
+  ]);
 
   useEffect(() => {
     hasMountedRef.current = true;
@@ -559,8 +674,50 @@ export function NearaMapView({
         clearTimeout(mapMoveEndTimeoutRef.current);
         mapMoveEndTimeoutRef.current = null;
       }
+      if (markerRecoveryTimeoutRef.current) {
+        clearTimeout(markerRecoveryTimeoutRef.current);
+        markerRecoveryTimeoutRef.current = null;
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isMapReady || validStoreCoordinates.length === 0) {
+      return;
+    }
+
+    // Force a second marker render pass to recover from intermittent native map marker drops.
+    setMarkerRenderNonce((prev) => prev + 1);
+
+    if (markerRecoveryTimeoutRef.current) {
+      clearTimeout(markerRecoveryTimeoutRef.current);
+    }
+
+    markerRecoveryTimeoutRef.current = setTimeout(() => {
+      markerRecoveryTimeoutRef.current = null;
+      setMarkerRenderNonce((prev) => prev + 1);
+    }, 260);
+
+    return () => {
+      if (markerRecoveryTimeoutRef.current) {
+        clearTimeout(markerRecoveryTimeoutRef.current);
+        markerRecoveryTimeoutRef.current = null;
+      }
+    };
+  }, [isMapReady, markerSetSignature, validStoreCoordinates.length]);
+
+  // Reset fit key when store count increases to ensure map refits with new stores on slow networks
+  useEffect(() => {
+    if (validStoreCoordinates.length > 0) {
+      lastAppliedStoreFitKeyRef.current = "";
+      setStoreUpdateTrigger((prev) => prev + 1);
+      if (__DEV__) {
+        console.info("[map] resetting fit key due to store count change", {
+          storeCount: validStoreCoordinates.length,
+        });
+      }
+    }
+  }, [validStoreCoordinates.length]);
 
   useEffect(() => {
     const animation = Animated.loop(
@@ -654,11 +811,21 @@ export function NearaMapView({
     scheduleMapMoveEnd();
   };
 
+  if (__DEV__) {
+    console.info("[map] NearaMapView render", {
+      mapReady: isMapReady,
+      adjustedStoreCount: adjustedRenderableStores.length,
+      validStoreCoordinateCount: validStoreCoordinates.length,
+      selectedStoreId,
+    });
+  }
+
   return (
     <View style={[styles.container, style]}>
       <RNMapView
         ref={mapRef}
         initialRegion={focusedRegion ?? region ?? DEFAULT_REGION}
+        onMapReady={() => setIsMapReady(true)}
         loadingEnabled
         mapType="standard"
         scrollEnabled={!disableGestures}
@@ -706,7 +873,7 @@ export function NearaMapView({
 
             return (
               <StoreMapMarker
-                key={id}
+                key={`${id}-${markerRenderNonce}`}
                 id={id}
                 isSelected={isSelected}
                 isUserStore={Boolean(isUserStore)}
@@ -726,11 +893,25 @@ export function NearaMapView({
       />
 
       {status ? (
-        <View style={styles.statusWrap}>
+        <View
+          style={[
+            styles.statusWrap,
+            {
+              left: overlayHorizontalInset,
+              right: overlayHorizontalInset,
+              top: insets.top + (isSmallScreen ? 72 : 84),
+            },
+          ]}
+        >
           <View
             style={[
               styles.statusCard,
               status.tone === "warning" ? styles.statusCardWarning : null,
+              {
+                borderRadius: isSmallScreen ? 20 : 24,
+                paddingHorizontal: isSmallScreen ? 14 : 18,
+                paddingVertical: isSmallScreen ? 14 : 18,
+              },
             ]}
           >
             <Text style={styles.statusTitle}>{status.title}</Text>

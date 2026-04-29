@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
 import {
   Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -114,12 +115,7 @@ export default function HelpScreen() {
                 <Text style={styles.sectionTitle}>Quick help</Text>
                 <View style={styles.quickHelpList}>
                   {quickHelpItems.map((item) => (
-                    <TouchableOpacity
-                      key={item.text}
-                      activeOpacity={0.7}
-                      onPress={openHelpCenter}
-                      style={styles.quickHelpItem}
-                    >
+                    <View key={item.text} style={styles.quickHelpItem}>
                       <View style={styles.quickHelpItemLeft}>
                         <Ionicons
                           color="#4A88FF"
@@ -131,12 +127,7 @@ export default function HelpScreen() {
                           {item.text}
                         </Text>
                       </View>
-                      <Ionicons
-                        color="#7F8EAD"
-                        name="chevron-forward"
-                        size={16}
-                      />
-                    </TouchableOpacity>
+                    </View>
                   ))}
                 </View>
 
@@ -160,7 +151,7 @@ export default function HelpScreen() {
 
                 <TouchableOpacity
                   activeOpacity={0.85}
-                  onPress={openHelpCenter}
+                  onPress={() => Linking.openURL("mailto:support@neara.app")}
                   style={styles.supportButton}
                 >
                   <Text style={styles.supportButtonText}>Contact support</Text>

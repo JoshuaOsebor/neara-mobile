@@ -28,7 +28,7 @@ import { useMobileSession } from "@/services/mobile-session";
 export default function StoreChatsScreen() {
   const router = useRouter();
   const session = useMobileSession();
-  const storeName = session.primaryStoreName || "Store inbox";
+  const storeName = session.primaryStoreName || "Store chats";
   const [conversations, setConversations] = useState<ChatConversationSummary[]>(
     [],
   );
@@ -111,7 +111,7 @@ export default function StoreChatsScreen() {
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
         <StatusBar style="light" />
         <View style={styles.loadingWrap}>
-          <Text style={styles.loadingText}>Checking store inbox access...</Text>
+          <Text style={styles.loadingText}>Checking store chats access...</Text>
         </View>
       </SafeAreaView>
     );
@@ -131,7 +131,7 @@ export default function StoreChatsScreen() {
             <View style={styles.headerLeft}>
               <BackPillButton fallbackHref="/(tabs)/profile" />
               <View>
-                <Text style={styles.title}>Inbox</Text>
+                <Text style={styles.title}>Chats</Text>
               </View>
             </View>
 
@@ -157,7 +157,7 @@ export default function StoreChatsScreen() {
               <Text style={styles.panelTitle}>Conversations</Text>
               <View style={styles.limitBadge}>
                 <Text style={styles.limitBadgeText}>
-                  {storeName} owner inbox
+                  {storeName} owner chats
                 </Text>
               </View>
             </View>
@@ -167,7 +167,7 @@ export default function StoreChatsScreen() {
                 <View style={styles.stateWrap}>
                   <LoadingCard
                     message="Loading customer conversations"
-                    detail="Checking your latest inbox activity."
+                    detail="Checking your latest chat activity."
                   />
                   <SkeletonCard height={92} />
                   <SkeletonCard height={92} />
@@ -175,7 +175,7 @@ export default function StoreChatsScreen() {
               ) : null}
               {!isLoading && errorMessage ? (
                 <ErrorCard
-                  title="We couldn't load your inbox"
+                  title="We couldn't load your chats"
                   detail={errorMessage}
                 />
               ) : null}

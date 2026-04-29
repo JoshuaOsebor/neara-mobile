@@ -319,6 +319,17 @@ export async function fetchStoresNearby(location?: {
       query: params,
     });
 
+    if (__DEV__) {
+      console.info("[store-api] fetchStoresNearby", {
+        hasLocation:
+          typeof location?.latitude === "number" &&
+          typeof location?.longitude === "number",
+        ok: result.ok,
+        status: result.status,
+        url: result.url,
+      });
+    }
+
     if (!result.ok) {
       return {
         error: result.error,
@@ -338,6 +349,13 @@ export async function fetchStoresNearby(location?: {
     }
 
     const stores = normalizeStoreList(result.data.stores);
+
+    if (__DEV__) {
+      console.info("[store-api] normalized public stores", {
+        count: stores.length,
+      });
+    }
+
     storeResponseCache.set(requestKey, {
       expiresAt: Date.now() + STORE_RESPONSE_CACHE_TTL_MS,
       stores,

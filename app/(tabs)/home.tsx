@@ -35,6 +35,7 @@ import { StoreOwnerBadge } from "@/components/ui/store-owner-badge";
 import { theme } from "@/constants/theme";
 import { useLocation } from "@/hooks/useLocation";
 import { prefetchImageUris } from "@/services/image-cache";
+import type { UserCoordinates } from "@/services/location";
 import { parseCoordinate } from "@/services/map-links";
 import { useMobileSession } from "@/services/mobile-session";
 import {
@@ -49,6 +50,7 @@ import {
 } from "@/services/search-data";
 import {
   loadPublicStoreCatalog,
+  loadStoreRecord,
   type StoreListItem,
 } from "@/services/store-data";
 
@@ -87,7 +89,7 @@ export default function HomeScreen() {
     refreshLocation,
     requestLocationPermission,
   } = useLocation({ requestOnMount: true });
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [homeQuery, setHomeQuery] = useState("");
   const [previewResults, setPreviewResults] = useState<HomePreviewResult[]>([]);
   const [nearbyStores, setNearbyStores] = useState<HomeStoreCard[]>([]);
@@ -142,13 +144,17 @@ export default function HomeScreen() {
     [focusLatitude, focusLongitude],
   );
   const [mapFocusCoordinates, setMapFocusCoordinates] =
-    useState<typeof focusedCoordinates>(null);
+    useState<UserCoordinates | null>(null);
+  const isSmallScreen = windowWidth < 380;
+  const isNarrowScreen = windowWidth < 340;
+  const horizontalInset = isNarrowScreen ? 12 : isSmallScreen ? 14 : 18;
+  const overlayTopSpacing = isSmallScreen ? 14 : 20;
   const mapHeight = Math.max(windowHeight, 520);
   const sheetHeight = Math.min(
-    Math.max(windowHeight * 0.5, 480),
+    Math.max(windowHeight * 0.5, isSmallScreen ? 430 : 480),
     Math.round(windowHeight * 0.78),
   );
-  const collapsedPeekHeight = 104;
+  const collapsedPeekHeight = isSmallScreen ? 92 : 104;
   const maxSheetOffset = Math.max(0, sheetHeight - collapsedPeekHeight);
   const sheetEntranceOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(0)).current;
@@ -158,11 +164,143 @@ export default function HomeScreen() {
   const hasPlayedSheetEntranceRef = useRef(false);
   const [isManuallyCollapsed, setIsManuallyCollapsed] = useState(false);
   const [isMapInteracting, setIsMapInteracting] = useState(false);
+  const [storeLoadKey, setStoreLoadKey] = useState(0);
   const isManuallyCollapsedRef = useRef(false);
   const isMapInteractingRef = useRef(false);
 
+  const responsiveStyles = useMemo(
+    () => ({
+      accountStatusChip: {
+        maxWidth: Math.min(220, Math.max(160, windowWidth * 0.46)),
+        minWidth: Math.min(132, Math.max(110, windowWidth * 0.32)),
+        paddingHorizontal: isSmallScreen ? 12 : 16,
+        paddingVertical: isSmallScreen ? 10 : 12,
+      },
+      homeTopOverlay: {
+        left: horizontalInset,
+        right: horizontalInset,
+      },
+      homeMenuButton: {
+        borderRadius: isSmallScreen ? 26 : 30,
+        height: isSmallScreen ? 52 : 60,
+        width: isSmallScreen ? 52 : 60,
+      },
+      locationButton: {
+        marginTop: isSmallScreen ? 12 : 16,
+      },
+      mapPreviewCard: {
+        maxWidth: Math.min(560, windowWidth - horizontalInset * 2),
+      },
+      mapPreviewImage: {
+        borderRadius: isSmallScreen ? 15 : 18,
+        height: isSmallScreen ? 62 : 72,
+        width: isSmallScreen ? 62 : 72,
+      },
+      mapPreviewImageFallback: {
+        borderRadius: isSmallScreen ? 15 : 18,
+        height: isSmallScreen ? 62 : 72,
+        width: isSmallScreen ? 62 : 72,
+      },
+      mapPreviewMediaWrap: {
+        paddingLeft: isSmallScreen ? 8 : 10,
+        paddingVertical: isSmallScreen ? 8 : 10,
+      },
+      mapPreviewOpenButton: {
+        height: isSmallScreen ? 28 : 30,
+        paddingHorizontal: isSmallScreen ? 8 : 10,
+      },
+      mapPreviewOpenText: {
+        fontSize: isSmallScreen ? 11 : 12,
+      },
+      mapPreviewWrap: {
+        left: horizontalInset,
+        right: horizontalInset,
+      },
+      recentAvatar: {
+        borderRadius: isSmallScreen ? 24 : 29,
+        height: isSmallScreen ? 48 : 58,
+        left: isSmallScreen ? 14 : 18,
+        top: isSmallScreen ? 14 : 18,
+        width: isSmallScreen ? 48 : 58,
+      },
+      recentAvatarText: {
+        fontSize: isSmallScreen ? 18 : 22,
+      },
+      recentVisualCard: {
+        height: isSmallScreen ? 140 : 152,
+      },
+      recentVisualFooter: {
+        padding: isSmallScreen ? 14 : 18,
+      },
+      scrollContent: {
+        paddingBottom: isSmallScreen ? 96 : 120,
+        paddingHorizontal: horizontalInset,
+      },
+      searchHeader: {
+        paddingHorizontal: horizontalInset,
+      },
+      searchHeaderCollapsed: {
+        paddingBottom: isSmallScreen ? 10 : 14,
+      },
+      searchOverlayCard: {
+        borderRadius: isSmallScreen ? 24 : 30,
+        maxHeight: Math.round(windowHeight * (isSmallScreen ? 0.76 : 0.72)),
+        maxWidth: Math.min(540, windowWidth - horizontalInset * 2),
+        paddingBottom: isSmallScreen ? 16 : 20,
+        paddingHorizontal: isSmallScreen ? 14 : 18,
+        paddingTop: isSmallScreen ? 16 : 20,
+      },
+      searchOverlayCloseButton: {
+        borderRadius: isSmallScreen ? 22 : 26,
+        height: isSmallScreen ? 44 : 52,
+        width: isSmallScreen ? 44 : 52,
+      },
+      searchOverlayInput: {
+        marginBottom: isSmallScreen ? 18 : 28,
+      },
+      searchOverlayRecentList: {
+        paddingBottom: isSmallScreen ? 24 : 36,
+      },
+      searchOverlaySectionHeader: {
+        marginBottom: isSmallScreen ? 12 : 16,
+        marginTop: isSmallScreen ? 8 : 10,
+      },
+      section: {
+        marginTop: isSmallScreen ? 18 : 24,
+      },
+      sheet: {
+        borderTopLeftRadius: isSmallScreen ? 26 : 32,
+        borderTopRightRadius: isSmallScreen ? 26 : 32,
+      },
+      storeRowCard: {
+        padding: isSmallScreen ? 10 : 12,
+      },
+      storeRowImage: {
+        borderRadius: isSmallScreen ? 14 : 16,
+        height: isSmallScreen ? 52 : 58,
+        width: isSmallScreen ? 52 : 58,
+      },
+      storeRowImageFallback: {
+        borderRadius: isSmallScreen ? 14 : 16,
+        height: isSmallScreen ? 52 : 58,
+        width: isSmallScreen ? 52 : 58,
+      },
+    }),
+    [horizontalInset, isSmallScreen, windowHeight, windowWidth],
+  );
+
   useEffect(() => {
     storeMarkersRef.current = storeMarkers;
+    if (__DEV__) {
+      console.info("[home] storeMarkers state updated", {
+        storeCount: storeMarkers.length,
+        storeIds: storeMarkers.map((s) => s.id),
+        storesWithCoords: storeMarkers.filter(
+          (s) =>
+            typeof s.latitude === "number" && typeof s.longitude === "number",
+        ).length,
+      });
+    }
   }, [storeMarkers]);
 
   const applyLoadedStores = useCallback(
@@ -172,6 +310,17 @@ export default function HomeScreen() {
       nearbyStores: StoreListItem[];
       stores: StoreListItem[];
     }) => {
+      if (__DEV__) {
+        console.info("[home] applyLoadedStores called", {
+          mapPinsCount: catalog.mapPins.length,
+          storesWithCoords: catalog.mapPins.filter(
+            (s) =>
+              typeof s.latitude === "number" && typeof s.longitude === "number",
+          ).length,
+          browseStoresCount: catalog.browseStores.length,
+          nearbyStoresCount: catalog.nearbyStores.length,
+        });
+      }
       setStoreMarkers(catalog.mapPins);
       setBrowseStores(catalog.browseStores);
       setNearbyStores(catalog.nearbyStores);
@@ -198,6 +347,16 @@ export default function HomeScreen() {
     async function loadStores() {
       const shouldShowLoadingState = storeMarkersRef.current.length === 0;
 
+      if (__DEV__) {
+        console.info("[home] loadStores starting", {
+          fetchId,
+          coordinates: coordinates
+            ? { lat: coordinates.latitude, lng: coordinates.longitude }
+            : null,
+          storeMarkersCount: storeMarkersRef.current.length,
+        });
+      }
+
       if (shouldShowLoadingState) {
         setIsLoadingStores(true);
       }
@@ -208,7 +367,22 @@ export default function HomeScreen() {
       });
 
       if (cancelled || latestStoreFetchIdRef.current !== fetchId) {
+        if (__DEV__) {
+          console.info("[home] loadStores cancelled or superseded", {
+            fetchId,
+            latestId: latestStoreFetchIdRef.current,
+          });
+        }
         return;
+      }
+
+      if (__DEV__) {
+        console.info("[home] store catalog result", {
+          focusStoreId,
+          markerCount: storesResult.ok ? storesResult.mapPins.length : 0,
+          ok: storesResult.ok,
+          status: storesResult.status,
+        });
       }
 
       if (!storesResult.ok) {
@@ -222,10 +396,82 @@ export default function HomeScreen() {
 
       const didApplyStores = applyLoadedStores(storesResult);
 
+      if (__DEV__) {
+        console.info("[home] stores applied", {
+          didApply: didApplyStores,
+          markerCount: storesResult.mapPins.length,
+          storeMarkersRef: storeMarkersRef.current.length,
+        });
+      }
+
       if (didApplyStores) {
         setStoresError("");
+        setStoreLoadKey((prev) => prev + 1);
+        if (__DEV__) {
+          console.info("[home] storeLoadKey incremented after store load", {
+            storeCount: storesResult.mapPins.length,
+          });
+        }
       } else if (storeMarkersRef.current.length === 0) {
         setStoresError("No stores available yet.");
+      }
+
+      if (
+        focusStoreId &&
+        !storesResult.mapPins.some((store) => store.id === focusStoreId)
+      ) {
+        const focusedStoreResult = await loadStoreRecord(focusStoreId);
+
+        if (
+          !cancelled &&
+          latestStoreFetchIdRef.current === fetchId &&
+          focusedStoreResult.ok &&
+          focusedStoreResult.store &&
+          typeof focusedStoreResult.store.latitude === "number" &&
+          typeof focusedStoreResult.store.longitude === "number"
+        ) {
+          const focusedStoreMarker: StoreListItem = {
+            address: focusedStoreResult.store.address,
+            category: focusedStoreResult.store.category,
+            distanceKm: null,
+            id: String(focusedStoreResult.store.id),
+            image: focusedStoreResult.store.imageUrl,
+            latitude: focusedStoreResult.store.latitude,
+            longitude: focusedStoreResult.store.longitude,
+            name: focusedStoreResult.store.storeName,
+            phoneNumber: focusedStoreResult.store.phoneNumber,
+          };
+
+          let didInjectFocusedStore = false;
+          setStoreMarkers((current) => {
+            if (current.some((store) => store.id === focusedStoreMarker.id)) {
+              return current;
+            }
+
+            didInjectFocusedStore = true;
+            return [focusedStoreMarker, ...current];
+          });
+
+          if (didInjectFocusedStore) {
+            setStoreLoadKey((prev) => prev + 1);
+            if (__DEV__) {
+              console.info(
+                "[home] storeLoadKey incremented after focus marker injection",
+                {
+                  focusStoreId,
+                },
+              );
+            }
+          }
+
+          if (__DEV__) {
+            console.info("[home] injected focused store marker", {
+              focusStoreId,
+              latitude: focusedStoreMarker.latitude,
+              longitude: focusedStoreMarker.longitude,
+            });
+          }
+        }
       }
 
       setIsLoadingStores(false);
@@ -236,7 +482,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [applyLoadedStores, coordinates]);
+  }, [applyLoadedStores, coordinates, focusStoreId]);
 
   useEffect(() => {
     if (!focusStoreId) {
@@ -248,7 +494,19 @@ export default function HomeScreen() {
     );
 
     if (!matchingStore?.id) {
+      if (__DEV__) {
+        console.info("[home] focus store not present in markers yet", {
+          focusStoreId,
+          markerCount: storeMarkers.length,
+        });
+      }
       return;
+    }
+
+    if (__DEV__) {
+      console.info("[home] selected focus store marker", {
+        focusStoreId,
+      });
     }
 
     setSelectedStoreId(matchingStore.id);
@@ -485,23 +743,58 @@ export default function HomeScreen() {
       return;
     }
 
+    if (__DEV__) {
+      console.info("[home] applying focus params", {
+        focusStoreId,
+        focusedCoordinates,
+      });
+    }
+
     setUserInteractedWithMap(false);
     setSelectedStoreId(focusStoreId);
     setMapFocusCoordinates(focusedCoordinates);
     setSheetPosition(maxSheetOffset, { manualCollapsed: true });
   }, [focusStoreId, focusedCoordinates, maxSheetOffset, setSheetPosition]);
 
-  const handleRequestLocation = useCallback(() => {
+  const handleRequestLocation = useCallback(async () => {
     setUserInteractedWithMap(false);
-    setMapFocusCoordinates(null);
-    setMapRecenterKey((current) => current + 1);
+    setSelectedStoreId(null);
+
+    if (__DEV__) {
+      console.info("[home] handleRequestLocation triggered", {
+        permissionStatus,
+      });
+    }
 
     if (permissionStatus === "denied") {
-      void requestLocationPermission();
+      const grantedCoordinates = await requestLocationPermission();
+
+      if (grantedCoordinates) {
+        setMapFocusCoordinates(grantedCoordinates);
+        setMapRecenterKey((current) => current + 1);
+      }
+
       return;
     }
 
-    void refreshLocation();
+    const nextCoordinates = await refreshLocation();
+
+    if (!nextCoordinates) {
+      if (__DEV__) {
+        console.warn("[home] refreshLocation returned no coordinates");
+      }
+      return;
+    }
+
+    setMapFocusCoordinates(nextCoordinates);
+    setMapRecenterKey((current) => current + 1);
+
+    if (__DEV__) {
+      console.info("[home] recentering map to fetched user location", {
+        latitude: nextCoordinates.latitude,
+        longitude: nextCoordinates.longitude,
+      });
+    }
   }, [permissionStatus, refreshLocation, requestLocationPermission]);
 
   const handleSelectStore = useCallback(
@@ -624,6 +917,7 @@ export default function HomeScreen() {
       <View style={styles.container}>
         <View style={styles.mapArea}>
           <NearaMapView
+            key={`map-${storeLoadKey}`}
             coordinates={coordinates}
             currentUserId={session.primaryStoreId}
             disableUserLocationRecenter={userInteractedWithMap}
@@ -643,11 +937,17 @@ export default function HomeScreen() {
           />
         </View>
 
-        <View style={[styles.homeTopOverlay, { top: insets.top + 20 }]}>
+        <View
+          style={[
+            styles.homeTopOverlay,
+            responsiveStyles.homeTopOverlay,
+            { top: insets.top + overlayTopSpacing },
+          ]}
+        >
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={openDrawer}
-            style={styles.homeMenuButton}
+            style={[styles.homeMenuButton, responsiveStyles.homeMenuButton]}
           >
             <View style={styles.homeMenuGlyph}>
               <View style={styles.homeMenuLineFull} />
@@ -657,7 +957,12 @@ export default function HomeScreen() {
           </TouchableOpacity>
 
           {session.isAuthenticated ? (
-            <View style={styles.accountStatusChip}>
+            <View
+              style={[
+                styles.accountStatusChip,
+                responsiveStyles.accountStatusChip,
+              ]}
+            >
               <Text numberOfLines={1} style={styles.accountStatusName}>
                 {session.name.trim() || "Your account"}
               </Text>
@@ -676,18 +981,37 @@ export default function HomeScreen() {
         {selectedMapStore ? (
           <View
             pointerEvents="box-none"
-            style={[styles.mapPreviewWrap, { top: insets.top + 112 }]}
+            style={[
+              styles.mapPreviewWrap,
+              responsiveStyles.mapPreviewWrap,
+              { top: insets.top + (isSmallScreen ? 96 : 112) },
+            ]}
           >
-            <View style={styles.mapPreviewCard}>
-              <View style={styles.mapPreviewMediaWrap}>
+            <View
+              style={[styles.mapPreviewCard, responsiveStyles.mapPreviewCard]}
+            >
+              <View
+                style={[
+                  styles.mapPreviewMediaWrap,
+                  responsiveStyles.mapPreviewMediaWrap,
+                ]}
+              >
                 {selectedMapStore.image ? (
                   <AppImage
                     contentFit="cover"
-                    style={styles.mapPreviewImage}
+                    style={[
+                      styles.mapPreviewImage,
+                      responsiveStyles.mapPreviewImage,
+                    ]}
                     uri={selectedMapStore.image}
                   />
                 ) : (
-                  <View style={styles.mapPreviewImageFallback}>
+                  <View
+                    style={[
+                      styles.mapPreviewImageFallback,
+                      responsiveStyles.mapPreviewImageFallback,
+                    ]}
+                  >
                     <Text style={styles.mapPreviewImageFallbackText}>
                       {buildStoreInitial(selectedMapStore.name)}
                     </Text>
@@ -722,9 +1046,19 @@ export default function HomeScreen() {
                   <TouchableOpacity
                     activeOpacity={0.85}
                     onPress={() => router.push(`/store/${selectedMapStore.id}`)}
-                    style={styles.mapPreviewOpenButton}
+                    style={[
+                      styles.mapPreviewOpenButton,
+                      responsiveStyles.mapPreviewOpenButton,
+                    ]}
                   >
-                    <Text style={styles.mapPreviewOpenText}>Open store</Text>
+                    <Text
+                      style={[
+                        styles.mapPreviewOpenText,
+                        responsiveStyles.mapPreviewOpenText,
+                      ]}
+                    >
+                      Open store
+                    </Text>
                     <Ionicons
                       color="#0A0F1F"
                       name="chevron-forward"
@@ -743,6 +1077,7 @@ export default function HomeScreen() {
             <View
               style={[
                 styles.searchOverlayCard,
+                responsiveStyles.searchOverlayCard,
                 { marginTop: Math.max(insets.top + 56, 84) },
               ]}
             >
@@ -751,7 +1086,10 @@ export default function HomeScreen() {
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => setIsSearchOverlayOpen(false)}
-                  style={styles.searchOverlayCloseButton}
+                  style={[
+                    styles.searchOverlayCloseButton,
+                    responsiveStyles.searchOverlayCloseButton,
+                  ]}
                 >
                   <Ionicons color="#F5F7FB" name="close" size={22} />
                 </TouchableOpacity>
@@ -793,11 +1131,19 @@ export default function HomeScreen() {
                 }}
                 placeholder="Search for food, groceries, electronics"
                 returnKeyType="search"
-                style={styles.searchOverlayInput}
+                style={[
+                  styles.searchOverlayInput,
+                  responsiveStyles.searchOverlayInput,
+                ]}
                 value={overlaySearchQuery}
               />
 
-              <View style={styles.searchOverlaySectionHeader}>
+              <View
+                style={[
+                  styles.searchOverlaySectionHeader,
+                  responsiveStyles.searchOverlaySectionHeader,
+                ]}
+              >
                 <Text style={styles.searchOverlaySectionTitle}>
                   {overlaySearchQuery.trim().length >= 2
                     ? "Results"
@@ -823,7 +1169,10 @@ export default function HomeScreen() {
                 bounces={false}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
-                contentContainerStyle={styles.searchOverlayRecentList}
+                contentContainerStyle={[
+                  styles.searchOverlayRecentList,
+                  responsiveStyles.searchOverlayRecentList,
+                ]}
                 removeClippedSubviews
                 showsVerticalScrollIndicator={false}
               >
@@ -933,6 +1282,7 @@ export default function HomeScreen() {
         <Animated.View
           style={[
             styles.sheet,
+            responsiveStyles.sheet,
             {
               height: sheetHeight,
               opacity: sheetEntranceOpacity,
@@ -963,7 +1313,9 @@ export default function HomeScreen() {
             <View
               style={[
                 styles.searchHeader,
+                responsiveStyles.searchHeader,
                 isSheetCollapsed && styles.searchHeaderCollapsed,
+                isSheetCollapsed && responsiveStyles.searchHeaderCollapsed,
               ]}
             >
               <SearchInput
@@ -980,7 +1332,10 @@ export default function HomeScreen() {
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={handleRequestLocation}
-                  style={styles.locationButton}
+                  style={[
+                    styles.locationButton,
+                    responsiveStyles.locationButton,
+                  ]}
                 >
                   <View style={styles.locationIconWrap}>
                     <Ionicons color="#BFD0FF" name="locate-outline" size={18} />
@@ -997,14 +1352,17 @@ export default function HomeScreen() {
             {!isSheetCollapsed ? (
               <ScrollView
                 bounces={false}
-                contentContainerStyle={styles.scrollContent}
+                contentContainerStyle={[
+                  styles.scrollContent,
+                  responsiveStyles.scrollContent,
+                ]}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 removeClippedSubviews
                 scrollEnabled
                 style={styles.sheetScroll}
               >
-                <View style={styles.section}>
+                <View style={[styles.section, responsiveStyles.section]}>
                   <View style={styles.sectionHeader}>
                     <Text style={styles.sectionTitle}>Recent stores</Text>
                     <TouchableOpacity
@@ -1021,7 +1379,10 @@ export default function HomeScreen() {
                         key={`${store.store_id}-${index}`}
                         activeOpacity={0.85}
                         onPress={() => router.push(`/store/${store.store_id}`)}
-                        style={styles.recentVisualCard}
+                        style={[
+                          styles.recentVisualCard,
+                          responsiveStyles.recentVisualCard,
+                        ]}
                       >
                         {store.image_url ? (
                           <AppImage
@@ -1037,12 +1398,27 @@ export default function HomeScreen() {
                           </View>
                         )}
                         <View style={styles.recentVisualOverlay} />
-                        <View style={styles.recentAvatar}>
-                          <Text style={styles.recentAvatarText}>
+                        <View
+                          style={[
+                            styles.recentAvatar,
+                            responsiveStyles.recentAvatar,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.recentAvatarText,
+                              responsiveStyles.recentAvatarText,
+                            ]}
+                          >
                             {store.store_name.slice(0, 1).toUpperCase()}
                           </Text>
                         </View>
-                        <View style={styles.recentVisualFooter}>
+                        <View
+                          style={[
+                            styles.recentVisualFooter,
+                            responsiveStyles.recentVisualFooter,
+                          ]}
+                        >
                           <View style={styles.recentStoreInfo}>
                             <Text style={styles.recentStoreTitle}>
                               {store.store_name}
@@ -1068,7 +1444,7 @@ export default function HomeScreen() {
                   )}
                 </View>
 
-                <View style={styles.section}>
+                <View style={[styles.section, responsiveStyles.section]}>
                   <View style={styles.sectionHeader}>
                     <Text style={styles.sectionTitle}>Near you</Text>
                   </View>
@@ -1094,6 +1470,7 @@ export default function HomeScreen() {
                         onPress={() => handleOpenStoreFromHomeList(store.id)}
                         style={[
                           styles.storeRowCard,
+                          responsiveStyles.storeRowCard,
                           selectedStoreId === store.id
                             ? styles.storeRowCardSelected
                             : null,
@@ -1102,11 +1479,19 @@ export default function HomeScreen() {
                         {store.image ? (
                           <AppImage
                             contentFit="cover"
-                            style={styles.storeRowImage}
+                            style={[
+                              styles.storeRowImage,
+                              responsiveStyles.storeRowImage,
+                            ]}
                             uri={store.image}
                           />
                         ) : (
-                          <View style={styles.storeRowImageFallback}>
+                          <View
+                            style={[
+                              styles.storeRowImageFallback,
+                              responsiveStyles.storeRowImageFallback,
+                            ]}
+                          >
                             <Text style={styles.storeRowImageFallbackText}>
                               {buildStoreInitial(store.name)}
                             </Text>
@@ -1146,7 +1531,7 @@ export default function HomeScreen() {
                   )}
                 </View>
 
-                <View style={styles.section}>
+                <View style={[styles.section, responsiveStyles.section]}>
                   <View style={styles.sectionHeader}>
                     <Text style={styles.sectionTitle}>Browse stores</Text>
                     <TouchableOpacity
@@ -1178,6 +1563,7 @@ export default function HomeScreen() {
                         onPress={() => handleOpenStoreFromHomeList(store.id)}
                         style={[
                           styles.storeRowCard,
+                          responsiveStyles.storeRowCard,
                           selectedStoreId === store.id
                             ? styles.storeRowCardSelected
                             : null,
@@ -1186,11 +1572,19 @@ export default function HomeScreen() {
                         {store.image ? (
                           <AppImage
                             contentFit="cover"
-                            style={styles.storeRowImage}
+                            style={[
+                              styles.storeRowImage,
+                              responsiveStyles.storeRowImage,
+                            ]}
                             uri={store.image}
                           />
                         ) : (
-                          <View style={styles.storeRowImageFallback}>
+                          <View
+                            style={[
+                              styles.storeRowImageFallback,
+                              responsiveStyles.storeRowImageFallback,
+                            ]}
+                          >
                             <Text style={styles.storeRowImageFallbackText}>
                               {buildStoreInitial(store.name)}
                             </Text>
