@@ -24,6 +24,7 @@ import {
   type ChatConversationSummary,
 } from "@/services/chat-api";
 import { useMobileSession } from "@/services/mobile-session";
+import { resolveMyStoreHref } from "@/services/store-navigation";
 
 export default function StoreChatsScreen() {
   const router = useRouter();
@@ -137,13 +138,7 @@ export default function StoreChatsScreen() {
 
             <TouchableOpacity
               activeOpacity={0.85}
-              onPress={() =>
-                router.push(
-                  session.primaryStoreId
-                    ? `/store/${session.primaryStoreId}`
-                    : "/(tabs)/profile",
-                )
-              }
+              onPress={() => router.push(resolveMyStoreHref(session))}
               style={styles.primaryAction}
             >
               <Text style={styles.primaryActionText}>My Store</Text>

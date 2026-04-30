@@ -28,6 +28,7 @@ import { PremiumBadge } from "@/components/ui/premium-badge";
 import { StoreOwnerBadge } from "@/components/ui/store-owner-badge";
 import { theme } from "@/constants/theme";
 import { useMobileSession } from "@/services/mobile-session";
+import { resolveMyStoreHref } from "@/services/store-navigation";
 
 type DrawerContextValue = {
   closeDrawer: () => void;
@@ -142,6 +143,15 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
     const chatLabel = "Chats";
     const items: DrawerItem[] = [
       { href: "/(tabs)/profile", icon: "person-outline", label: "Profile" },
+      ...(session.isStoreOwner
+        ? [
+            {
+              href: resolveMyStoreHref(session),
+              icon: "storefront-outline" as const,
+              label: "My Store",
+            },
+          ]
+        : []),
       ...(session.isAdmin
         ? [
             {
@@ -158,13 +168,6 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
       },
       ...(session.isStoreOwner
         ? [
-            {
-              href: session.primaryStoreId
-                ? `/store/${session.primaryStoreId}`
-                : "/store-mode",
-              icon: "storefront-outline" as const,
-              label: "My Store",
-            },
             {
               href: "/promote-store",
               icon: "megaphone-outline" as const,
@@ -191,7 +194,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
     session.isAdmin,
     session.isPro,
     session.isStoreOwner,
-    session.primaryStoreId,
+    session,
   ]);
   return (
     <DrawerContext.Provider value={value}>

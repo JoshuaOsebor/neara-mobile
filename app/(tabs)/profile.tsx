@@ -21,6 +21,10 @@ import {
   NEARA_FREE_PLAN_LABEL,
   NEARA_PRO_PLAN_LABEL,
 } from "@/services/role-access";
+import {
+  isStoreSetupComplete,
+  resolveMyStoreHref,
+} from "@/services/store-navigation";
 
 export default function ProfileTab() {
   const router = useRouter();
@@ -53,6 +57,9 @@ export default function ProfileTab() {
     ? NEARA_PRO_PLAN_LABEL
     : NEARA_FREE_PLAN_LABEL;
   const displayName = session.name.trim() || session.email || "Neara user";
+  const hasStoreModeAccess =
+    session.isStoreOwner || session.storePlan === "basic";
+  const isSetupComplete = isStoreSetupComplete(session);
 
   if (!session.isAuthenticated) {
     return (
@@ -130,24 +137,26 @@ export default function ProfileTab() {
               </Text>
             </View>
 
-            {session.isStoreOwner && session.primaryStoreId ? (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => router.push(`/store/${session.primaryStoreId}`)}
-                style={styles.upgradeCard}
-              >
-                <Text style={styles.upgradeEyebrow}>Store mode</Text>
-                <View style={styles.upgradeRow}>
-                  <View style={styles.upgradeTextWrap}>
-                    <Text style={styles.upgradeTitle}>My Store</Text>
-                    <Text style={styles.upgradeSubtitle}>
-                      Manage products and details.
-                    </Text>
-                  </View>
-                  <Text style={styles.upgradeArrow}>Open →</Text>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push(resolveMyStoreHref(session))}
+              style={styles.upgradeCard}
+            >
+              <Text style={styles.upgradeEyebrow}>Store mode</Text>
+              <View style={styles.upgradeRow}>
+                <View style={styles.upgradeTextWrap}>
+                  <Text style={styles.upgradeTitle}>My Store</Text>
+                  <Text style={styles.upgradeSubtitle}>
+                    {!hasStoreModeAccess
+                      ? "Choose a plan and start selling."
+                      : !isSetupComplete
+                        ? "Continue your store setup."
+                        : "Manage products and details."}
+                  </Text>
                 </View>
-              </TouchableOpacity>
-            ) : null}
+                <Text style={styles.upgradeArrow}>Open →</Text>
+              </View>
+            </TouchableOpacity>
 
             <TouchableOpacity
               activeOpacity={0.85}

@@ -69,6 +69,17 @@ module.exports = {
     secret: readEnv("JWT_SECRET"),
   },
   payment: {
+    proAmountKobo: readInt("PRO_SUBSCRIPTION_AMOUNT_KOBO", 100000),
+    proCurrency: readEnv("PRO_SUBSCRIPTION_CURRENCY", "NGN"),
+    storeAmountKobo: readInt(
+      "STORE_SUBSCRIPTION_AMOUNT_KOBO",
+      readInt("PRO_SUBSCRIPTION_AMOUNT_KOBO", 100000),
+    ),
+    storeCurrency: readEnv(
+      "STORE_SUBSCRIPTION_CURRENCY",
+      readEnv("PRO_SUBSCRIPTION_CURRENCY", "NGN"),
+    ),
+    // Backward-compatible aliases used by older code paths.
     amountKobo: readInt("PRO_SUBSCRIPTION_AMOUNT_KOBO", 100000),
     currency: readEnv("PRO_SUBSCRIPTION_CURRENCY", "NGN"),
     provider: readEnv("PAYMENT_PROVIDER", "paystack").toLowerCase(),

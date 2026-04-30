@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: neara-backend
+    runtime: node
+    rootDir: prototype/backend
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      # Set the following in the Render dashboard (mark as secret):
+      # DATABASE_URL       — Neon pooled connection string (sslmode=require)
+      # JWT_SECRET         — long random secret (min 32 chars)
+      # PAYSTACK_SECRET_KEY — sk_live_...
+      # CORS_ALLOWED_ORIGINS — comma-separated client origins, e.g. https://app.yourapp.com
+      # PAYMENT_PROVIDER   — paystack
+      # PRO_SUBSCRIPTION_AMOUNT_KOBO  — e.g. 100000
+      # STORE_SUBSCRIPTION_AMOUNT_KOBO — e.g. 100000
+      # PRO_SUBSCRIPTION_CURRENCY  — NGN
+      # STORE_SUBSCRIPTION_CURRENCY — NGN
+      # PAYMENT_SUCCESS_URL — deeplink or hosted page
+      # PAYMENT_CANCEL_URL  — deeplink or hosted page
+      # EXPO_ACCESS_TOKEN   — for push notifications (optional)

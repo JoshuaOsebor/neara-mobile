@@ -14,13 +14,34 @@ Create `.env` in this folder using `.env.example`.
 Required variables:
 
 - `DATABASE_URL`
+- `NODE_ENV`
+- `PORT`
+- `HOST`
 - `JWT_SECRET`
+- `PAYMENT_PROVIDER`
+- `PAYSTACK_SECRET_KEY`
+- `PRO_SUBSCRIPTION_AMOUNT_KOBO`
+- `PRO_SUBSCRIPTION_CURRENCY`
+- `STORE_SUBSCRIPTION_AMOUNT_KOBO`
+- `STORE_SUBSCRIPTION_CURRENCY`
+- `CORS_ALLOWED_ORIGINS`
+- `TRUST_PROXY`
 
 Optional variables:
 
-- `PORT` default `5050`
-- `HOST` default `0.0.0.0`
-- `CORS_ALLOWED_ORIGINS` comma-separated allowed browser origins
+- `DB_POOL_MAX` default `10`
+- `DATABASE_SSL_MODE` default `prefer` in development, `require` in production
+- `PAYMENT_SUCCESS_URL` default `https://example.com/payments/success`
+- `PAYMENT_CANCEL_URL` default `https://example.com/payments/cancel`
+- `PAYMENT_WEBHOOK_SECRET` default empty
+
+Neon checklist:
+
+- Set `DATABASE_URL` to your Neon pooled connection string (`sslmode=require`).
+- Keep `DATABASE_SSL_MODE=require` for production runtimes.
+- Set `NODE_ENV=production` in deployed environments.
+- Set strict browser origins in `CORS_ALLOWED_ORIGINS` (no wildcard).
+- Set `TRUST_PROXY=true` when running behind a platform proxy/load balancer.
 
 ## Start
 
@@ -28,6 +49,46 @@ Optional variables:
 npm install
 npm run dev
 ```
+
+## Render Deployment
+
+A `render.yaml` at the repository root defines the web service. Before deploying:
+
+1. Connect the GitHub repo in the Render dashboard.
+2. Render will detect `render.yaml` automatically.
+3. Set the following environment variables as **secret** in the Render service settings:
+
+| Variable | Notes |
+|---|---|
+| `DATABASE_URL` | Neon pooled URL — `sslmode=require` |
+| `JWT_SECRET` | Min 32 random chars |
+| `PAYSTACK_SECRET_KEY` | `sk_live_…` — backend only, never expose to client |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated HTTPS origins of your app clients |
+| `PAYMENT_PROVIDER` | `paystack` |
+| `PRO_SUBSCRIPTION_AMOUNT_KOBO` | e.g. `100000` |
+| `STORE_SUBSCRIPTION_AMOUNT_KOBO` | e.g. `100000` |
+| `PRO_SUBSCRIPTION_CURRENCY` | `NGN` |
+| `STORE_SUBSCRIPTION_CURRENCY` | `NGN` |
+| `PAYMENT_SUCCESS_URL` | Redirect/deeplink after payment |
+| `PAYMENT_CANCEL_URL` | Redirect/deeplink on cancel |
+| `EXPO_ACCESS_TOKEN` | Required for push notifications |
+
+Already set by `render.yaml` (do not override unless intentional):
+
+| Variable | Value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `TRUST_PROXY` | `true` |
+
+The following are resolved automatically by Render and do not need to be set:
+
+| Variable | Notes |
+|---|---|
+| `PORT` | Injected by Render at runtime |
+
+Build command: `npm install`  
+Start command: `node server.js`  
+Health check path: `/health`
 
 ## Database
 

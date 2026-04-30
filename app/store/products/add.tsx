@@ -1155,8 +1155,8 @@ const styles = StyleSheet.create({
   formCardHeader: {
     borderBottomWidth: 1,
     borderBottomColor: BORDER,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingHorizontal: theme.form.containerPadding,
+    paddingVertical: theme.form.containerPadding,
   },
   sectionEyebrow: {
     color: theme.colors.mutedText,
@@ -1172,9 +1172,9 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   formBody: {
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    gap: 18,
+    paddingHorizontal: theme.form.containerPadding,
+    paddingVertical: theme.form.containerPadding,
+    gap: theme.form.fieldGap,
   },
   noticeCard: {
     borderRadius: 18,
@@ -1196,7 +1196,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   fieldGroup: {
-    gap: 6,
+    gap: theme.form.labelGap,
   },
   fieldLabel: {
     color: theme.colors.mutedText,
@@ -1257,8 +1257,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.form.inputBorder,
     backgroundColor: theme.form.inputBackground,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: theme.form.inputPaddingHorizontal,
+    paddingVertical: theme.form.inputPaddingVertical,
     color: theme.colors.text,
     fontSize: 15,
   },
@@ -1270,7 +1270,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.form.inputBorder,
     backgroundColor: theme.form.inputBackground,
-    paddingHorizontal: 16,
+    paddingHorizontal: theme.form.inputPaddingHorizontal,
   },
   currencyMark: {
     marginRight: 8,
@@ -1280,7 +1280,7 @@ const styles = StyleSheet.create({
   },
   priceInput: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: theme.form.inputPaddingVertical,
     color: theme.colors.text,
     fontSize: 15,
   },
@@ -1313,13 +1313,13 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
   textArea: {
-    minHeight: 110,
+    minHeight: theme.form.multilineMinHeight,
     borderRadius: theme.form.inputRadius,
     borderWidth: 1,
     borderColor: theme.form.inputBorder,
     backgroundColor: theme.form.inputBackground,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: theme.form.inputPaddingHorizontal,
+    paddingVertical: theme.form.inputPaddingVertical,
     color: theme.colors.text,
     fontSize: 14,
     lineHeight: 21,

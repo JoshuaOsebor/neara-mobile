@@ -621,7 +621,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.borderStrong,
     backgroundColor: theme.colors.surfaceCard,
-    padding: 20,
+    padding: theme.form.containerPadding,
     shadowColor: theme.colors.shadow,
     shadowOpacity: 0.34,
     shadowRadius: 28,
@@ -630,10 +630,10 @@ const styles = StyleSheet.create({
   },
   formCardSmall: {
     borderRadius: 24,
-    padding: 16,
+    padding: theme.form.containerPaddingCompact,
   },
   introBlock: {
-    marginBottom: 18,
+    marginBottom: theme.form.sectionGap,
   },
   introEyebrow: {
     color: theme.colors.accentStrong,
@@ -671,10 +671,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   formStack: {
-    gap: 16,
+    gap: theme.form.fieldGap,
   },
   fieldGroup: {
-    gap: 6,
+    gap: theme.form.labelGap,
   },
   fieldLabel: {
     color: theme.colors.subduedText,
@@ -691,8 +691,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.form.inputBorder,
     backgroundColor: theme.form.inputBackground,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: theme.form.inputPaddingHorizontal,
+    paddingVertical: theme.form.inputPaddingVertical,
   },
   inputShellError: {
     borderColor: theme.colors.borderStrong,

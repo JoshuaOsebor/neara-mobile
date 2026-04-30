@@ -71,7 +71,7 @@ export function FormField({
 
 const styles = StyleSheet.create({
   field: {
-    gap: 6,
+    gap: theme.form.labelGap,
   },
   labelRow: {
     flexDirection: "row",
@@ -91,12 +91,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.form.inputBackground,
     color: theme.colors.text,
     fontSize: 15,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: theme.form.inputPaddingHorizontal,
+    paddingVertical: theme.form.inputPaddingVertical,
   },
   multilineInput: {
-    minHeight: 112,
-    paddingTop: 12,
+    minHeight: theme.form.multilineMinHeight,
+    paddingTop: theme.form.inputPaddingVertical,
   },
   errorText: {
     color: theme.colors.danger,

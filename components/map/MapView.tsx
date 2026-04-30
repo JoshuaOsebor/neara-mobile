@@ -353,11 +353,10 @@ export function NearaMapView({
   const userPulse = useRef(new Animated.Value(0)).current;
   const [isMapReady, setIsMapReady] = useState(false);
   const [userInteracted, setUserInteracted] = useState(false);
-  const [storeUpdateTrigger, setStoreUpdateTrigger] = useState(0);
   const [markerRenderNonce, setMarkerRenderNonce] = useState(0);
   const hasMountedRef = useRef(false);
   const hasSettledInitialRegionRef = useRef(false);
-  const lastAppliedStoreFitKeyRef = useRef("");
+  const hasCompletedInitialStoreFitRef = useRef(false);
   const programmaticMoveRef = useRef(false);
   const mapInteractionActiveRef = useRef(false);
   const mapMoveEndTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -365,6 +364,20 @@ export function NearaMapView({
   );
   const markerRecoveryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
+  );
+  const hasAutoCenteredInitialRegionRef = useRef(false);
+  const lastFocusedRegionKeyRef = useRef("");
+  const lastHandledRecenterKeyRef = useRef(0);
+  const isTouchingMapRef = useRef(false);
+  const animateMapToRegion = useCallback(
+    (nextRegion: Region, durationMs: number) => {
+      if (!mapRef.current) {
+        return;
+      }
+
+      mapRef.current.animateToRegion(nextRegion, durationMs);
+    },
+    [],
   );
   const region = useMemo(
     () => (coordinates ? buildRegion(coordinates) : null),
@@ -540,45 +553,70 @@ export function NearaMapView({
   );
 
   useEffect(() => {
-    if (!isMapReady) {
+    if (!isMapReady || !focusedRegion || !hasMountedRef.current) {
       return;
     }
 
-    if (focusedRegion && !userInteracted) {
-      if (hasMountedRef.current) {
-        programmaticMoveRef.current = true;
-        mapRef.current?.animateToRegion(focusedRegion, 320);
-      }
+    const focusedRegionKey = [
+      focusedRegion.latitude.toFixed(6),
+      focusedRegion.longitude.toFixed(6),
+      focusedRegion.latitudeDelta.toFixed(6),
+      focusedRegion.longitudeDelta.toFixed(6),
+    ].join(":");
+
+    if (lastFocusedRegionKeyRef.current === focusedRegionKey) {
       return;
     }
 
-    if (region && !userInteracted && !disableUserLocationRecenter) {
-      if (hasMountedRef.current) {
-        programmaticMoveRef.current = true;
-        mapRef.current?.animateToRegion(region, 320);
-      }
+    lastFocusedRegionKeyRef.current = focusedRegionKey;
+    setUserInteracted(false);
+    programmaticMoveRef.current = true;
+    animateMapToRegion(focusedRegion, 820);
+  }, [animateMapToRegion, focusedRegion, isMapReady]);
+
+  useEffect(() => {
+    if (
+      !isMapReady ||
+      !region ||
+      !hasMountedRef.current ||
+      hasAutoCenteredInitialRegionRef.current ||
+      disableUserLocationRecenter ||
+      focusedRegion
+    ) {
+      return;
     }
+
+    hasAutoCenteredInitialRegionRef.current = true;
+    programmaticMoveRef.current = true;
+    animateMapToRegion(region, 700);
   }, [
+    animateMapToRegion,
     disableUserLocationRecenter,
     focusedRegion,
     isMapReady,
     region,
-    userInteracted,
   ]);
 
   useEffect(() => {
-    if (!isMapReady) {
+    if (!isMapReady || mapRecenterKey === 0) {
       return;
     }
 
-    if (!region || mapRecenterKey === 0) {
+    if (mapRecenterKey === lastHandledRecenterKeyRef.current) {
       return;
     }
 
+    const targetRegion = focusedRegion ?? region;
+
+    if (!targetRegion) {
+      return;
+    }
+
+    lastHandledRecenterKeyRef.current = mapRecenterKey;
     setUserInteracted(false);
     programmaticMoveRef.current = true;
-    mapRef.current?.animateToRegion(region, 420);
-  }, [isMapReady, mapRecenterKey, region]);
+    animateMapToRegion(targetRegion, 900);
+  }, [animateMapToRegion, focusedRegion, isMapReady, mapRecenterKey, region]);
 
   useEffect(() => {
     if (__DEV__) {
@@ -587,32 +625,17 @@ export function NearaMapView({
         userInteracted,
         hasFocusedRegion: !!focusedRegion,
         storeCount: validStoreCoordinates.length,
-        storeUpdateTrigger,
-        lastFitKey:
-          lastAppliedStoreFitKeyRef.current?.slice(0, 40) || "(empty)",
+        hasCompletedInitialStoreFit: hasCompletedInitialStoreFitRef.current,
       });
     }
 
     if (
       !isMapReady ||
+      hasCompletedInitialStoreFitRef.current ||
       userInteracted ||
       focusedRegion ||
       validStoreCoordinates.length === 0
     ) {
-      return;
-    }
-
-    const nextFitKey = validStoreCoordinates
-      .map(
-        (store) =>
-          `${store.id}:${store.latitude.toFixed(5)}:${store.longitude.toFixed(5)}`,
-      )
-      .join("|");
-
-    if (!nextFitKey || lastAppliedStoreFitKeyRef.current === nextFitKey) {
-      if (__DEV__) {
-        console.info("[map] fit skipped (key unchanged)");
-      }
       return;
     }
 
@@ -622,7 +645,7 @@ export function NearaMapView({
       });
     }
 
-    lastAppliedStoreFitKeyRef.current = nextFitKey;
+    hasCompletedInitialStoreFitRef.current = true;
     programmaticMoveRef.current = true;
 
     requestAnimationFrame(() => {
@@ -632,7 +655,7 @@ export function NearaMapView({
       }
 
       if (validStoreCoordinates.length === 1) {
-        mapRef.current.animateToRegion(
+        animateMapToRegion(
           {
             latitude: validStoreCoordinates[0].latitude - 0.003,
             latitudeDelta: 0.012,
@@ -655,12 +678,12 @@ export function NearaMapView({
       });
     });
   }, [
+    animateMapToRegion,
     fitBottomPadding,
     fitHorizontalPadding,
     fitTopPadding,
     focusedRegion,
     isMapReady,
-    storeUpdateTrigger,
     userInteracted,
     validStoreCoordinates,
   ]);
@@ -705,19 +728,6 @@ export function NearaMapView({
       }
     };
   }, [isMapReady, markerSetSignature, validStoreCoordinates.length]);
-
-  // Reset fit key when store count increases to ensure map refits with new stores on slow networks
-  useEffect(() => {
-    if (validStoreCoordinates.length > 0) {
-      lastAppliedStoreFitKeyRef.current = "";
-      setStoreUpdateTrigger((prev) => prev + 1);
-      if (__DEV__) {
-        console.info("[map] resetting fit key due to store count change", {
-          storeCount: validStoreCoordinates.length,
-        });
-      }
-    }
-  }, [validStoreCoordinates.length]);
 
   useEffect(() => {
     const animation = Animated.loop(
@@ -799,6 +809,12 @@ export function NearaMapView({
   const signalMapMoveEnd = () => {
     if (!hasSettledInitialRegionRef.current) {
       hasSettledInitialRegionRef.current = true;
+
+      if (mapInteractionActiveRef.current) {
+        mapInteractionActiveRef.current = false;
+        onMapMoveEnd?.();
+      }
+
       programmaticMoveRef.current = false;
       return;
     }
@@ -807,6 +823,10 @@ export function NearaMapView({
       programmaticMoveRef.current = false;
       return;
     }
+
+    // Defensive: if a gesture-start callback was missed, still treat this as
+    // user interaction so auto camera effects never yank the map back.
+    setUserInteracted(true);
 
     scheduleMapMoveEnd();
   };
@@ -838,6 +858,21 @@ export function NearaMapView({
             ? undefined
             : () => {
                 hasSettledInitialRegionRef.current = true;
+                isTouchingMapRef.current = true;
+                signalMapMoveStart();
+              }
+        }
+        onRegionChange={
+          disableGestures
+            ? undefined
+            : () => {
+                if (!hasSettledInitialRegionRef.current) {
+                  return;
+                }
+                if (!isTouchingMapRef.current) {
+                  return;
+                }
+                hasSettledInitialRegionRef.current = true;
                 signalMapMoveStart();
               }
         }
@@ -846,6 +881,27 @@ export function NearaMapView({
             ? undefined
             : () => {
                 signalMapMoveEnd();
+              }
+        }
+        onTouchStart={
+          disableGestures
+            ? undefined
+            : () => {
+                isTouchingMapRef.current = true;
+              }
+        }
+        onTouchEnd={
+          disableGestures
+            ? undefined
+            : () => {
+                isTouchingMapRef.current = false;
+              }
+        }
+        onTouchCancel={
+          disableGestures
+            ? undefined
+            : () => {
+                isTouchingMapRef.current = false;
               }
         }
         maxZoomLevel={19}

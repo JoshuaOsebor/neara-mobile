@@ -6,7 +6,6 @@ import {
     type MobileUser,
 } from "@/services/mobile-session";
 import { buildActiveRoles, getAccountType } from "@/services/role-access";
-import { createStoreWithBackend } from "@/services/store-api";
 
 type BackendUser = {
   email: string;
@@ -83,6 +82,50 @@ type ProSubscriptionVerifyResponse = {
     status?: string;
   };
   user?: BackendUser;
+};
+
+type PaymentTransactionStatusResponse = {
+  message?: string;
+  payment_status?: string;
+  provider?: string;
+  purpose?: string;
+  reference?: string;
+  subscription?: {
+    amount_kobo?: number;
+    currency?: string;
+    provider?: string;
+    reference?: string;
+    status?: string;
+  };
+  user?: BackendUser;
+};
+
+type StoreSubscriptionInitResponse = {
+  amount_kobo?: number;
+  authorization_url?: string;
+  currency?: string;
+  message?: string;
+  mode?: "initial" | "renewal";
+  payment_status?: "initialized";
+  provider?: string;
+  purpose?: "store_subscription_initial" | "store_subscription_renewal";
+  reference?: string;
+  requires_store_setup?: boolean;
+  store_id?: number | null;
+};
+
+type StoreSubscriptionVerifyResponse = {
+  message?: string;
+  payment_status?: string;
+  provider?: string;
+  purpose?: "store_subscription_initial" | "store_subscription_renewal";
+  reference?: string;
+  requires_store_setup?: boolean;
+  store?: {
+    id?: number;
+    subscription_expires_at?: string;
+    subscription_status?: "active" | "inactive" | "expired";
+  } | null;
 };
 
 type OwnerAuthResponse = AuthResponse & {
@@ -326,131 +369,6 @@ export async function signupWithBackend(payload: {
   };
 }
 
-export async function registerOwnerWithBackend(payload: {
-  owner: {
-    email: string;
-    full_name: string;
-    password: string;
-    phone_number: string;
-  };
-  store: {
-    address: string;
-    category: string;
-    country?: string;
-    description?: string;
-    header_images?: (string | null)[];
-    image_url?: string | null;
-    latitude?: number | null;
-    longitude?: number | null;
-    phone_number: string;
-    state?: string;
-    store_name: string;
-  };
-}) {
-  const result = await requestMobileApi<OwnerAuthResponse>(
-    "/auth/register-owner",
-    {
-      body: payload,
-      method: "POST",
-    },
-  );
-
-  if (result.ok && result.data.user && result.data.token) {
-    return {
-      message: result.data.message,
-      ok: true as const,
-      store: result.data.store,
-      token: result.data.token,
-      user: result.data.user,
-    };
-  }
-
-  if (result.status !== 404 && result.status !== 405) {
-    return {
-      error: result.ok
-        ? "We couldn't finish your store setup right now."
-        : result.error,
-      ok: false as const,
-      status: result.status,
-      store: result.data?.store ?? null,
-      token: result.data?.token ?? null,
-      user: result.data?.user ?? null,
-    };
-  }
-
-  const signupResult = await signupWithBackend({
-    email: payload.owner.email,
-    name: payload.owner.full_name,
-    password: payload.owner.password,
-  });
-
-  if (!signupResult.ok) {
-    const loginResult = await loginWithBackend({
-      email: payload.owner.email,
-      password: payload.owner.password,
-    });
-
-    if (!loginResult.ok) {
-      return {
-        error: signupResult.error,
-        ok: false as const,
-        status: result.status,
-        store: null,
-        token: null,
-        user: null,
-      };
-    }
-
-    const storeResult = await createStoreWithBackend(
-      loginResult.token,
-      payload.store,
-    );
-
-    if (!storeResult.ok) {
-      return {
-        error: storeResult.error,
-        ok: false as const,
-        status: storeResult.status,
-        store: storeResult.store,
-        token: loginResult.token,
-        user: loginResult.user,
-      };
-    }
-
-    return {
-      message: storeResult.message,
-      ok: true as const,
-      store: storeResult.store,
-      token: loginResult.token,
-      user: loginResult.user,
-    };
-  }
-
-  const storeResult = await createStoreWithBackend(
-    signupResult.token,
-    payload.store,
-  );
-
-  if (!storeResult.ok) {
-    return {
-      error: storeResult.error,
-      ok: false as const,
-      status: storeResult.status,
-      store: storeResult.store,
-      token: signupResult.token,
-      user: signupResult.user,
-    };
-  }
-
-  return {
-    message: storeResult.message ?? signupResult.message,
-    ok: true as const,
-    store: storeResult.store,
-    token: signupResult.token,
-    user: signupResult.user,
-  };
-}
-
 export async function fetchCurrentUserFromBackend(token: string) {
   const result = await requestMobileApi<AuthResponse>("/auth/me", {
     method: "GET",
@@ -540,10 +458,18 @@ export async function fetchOwnerPrimaryStoreFromBackend(token: string) {
   };
 }
 
-export async function initializeProSubscriptionWithBackend(token: string) {
+export async function initializeProSubscriptionWithBackend(
+  token: string,
+  options?: { callbackUrl?: string },
+) {
   const result = await requestMobileApi<ProSubscriptionInitResponse>(
     "/payments/subscriptions/initialize",
     {
+      body: options?.callbackUrl
+        ? {
+            callback_url: options.callbackUrl,
+          }
+        : undefined,
       method: "POST",
       token,
     },
@@ -605,35 +531,132 @@ export async function verifyProSubscriptionWithBackend(
   };
 }
 
-export async function renewStoreSubscriptionWithBackend(
+export async function fetchPaymentTransactionStatusWithBackend(
   token: string,
   reference: string,
 ) {
-  const result = await requestMobileApi<{
-    message?: string;
-    store_id?: number;
-    subscription_status?: string;
-  }>("/payments/store-subscriptions/renew", {
-    body: { reference },
-    method: "POST",
-    token,
-  });
+  const encodedReference = encodeURIComponent(String(reference || "").trim());
+  const result = await requestMobileApi<PaymentTransactionStatusResponse>(
+    `/payments/transactions/${encodedReference}`,
+    {
+      method: "GET",
+      token,
+    },
+  );
+
+  const user = unwrapAuthUser(result.data);
 
   if (!result.ok) {
     return {
+      code: result.code,
       error:
         result.error ||
-        "Your store subscription has expired. Renew to make your store visible on the map and continue adding products.",
+        "We couldn't confirm your payment right now. Please try again.",
       ok: false as const,
+      paymentStatus: result.data?.payment_status,
+      status: result.status,
+      user,
     };
   }
 
   return {
     message: result.data?.message,
     ok: true as const,
-    storeId: result.data?.store_id,
-    subscriptionStatus: result.data?.subscription_status,
+    paymentStatus: result.data?.payment_status,
+    purpose: result.data?.purpose,
+    reference: result.data?.reference,
+    subscription: result.data?.subscription,
+    user,
   };
+}
+
+export async function initializeStoreSubscriptionWithBackend(
+  token: string,
+  payload: {
+    callbackUrl?: string;
+    mode: "initial" | "renewal";
+    storeId?: number;
+  },
+) {
+  const result = await requestMobileApi<StoreSubscriptionInitResponse>(
+    "/payments/store-subscriptions/initialize",
+    {
+      body: {
+        callback_url: payload.callbackUrl,
+        mode: payload.mode,
+        ...(payload.storeId !== undefined ? { store_id: payload.storeId } : {}),
+      },
+      method: "POST",
+      token,
+    },
+  );
+
+  if (!result.ok || !result.data.reference) {
+    return {
+      code: result.code,
+      error: result.ok
+        ? "We couldn't start store payment right now."
+        : result.error,
+      ok: false as const,
+      status: result.status,
+    };
+  }
+
+  return {
+    amountKobo: result.data.amount_kobo ?? 0,
+    authorizationUrl: result.data.authorization_url ?? "",
+    currency: result.data.currency ?? "NGN",
+    message: result.data.message,
+    mode: result.data.mode ?? payload.mode,
+    ok: true as const,
+    provider: result.data.provider ?? "paystack",
+    purpose: result.data.purpose,
+    reference: result.data.reference,
+    requiresStoreSetup: result.data.requires_store_setup ?? false,
+    storeId: result.data.store_id ?? payload.storeId,
+  };
+}
+
+export async function verifyStoreSubscriptionWithBackend(
+  token: string,
+  reference: string,
+) {
+  const result = await requestMobileApi<StoreSubscriptionVerifyResponse>(
+    "/payments/store-subscriptions/verify",
+    {
+      body: { reference },
+      method: "POST",
+      token,
+    },
+  );
+
+  if (!result.ok) {
+    return {
+      code: result.code,
+      error:
+        result.error ||
+        "We couldn't confirm your store payment right now. Please try again.",
+      ok: false as const,
+      status: result.status,
+    };
+  }
+
+  return {
+    message: result.data?.message,
+    ok: true as const,
+    paymentStatus: result.data?.payment_status,
+    purpose: result.data?.purpose,
+    reference: result.data?.reference,
+    requiresStoreSetup: result.data?.requires_store_setup ?? false,
+    store: result.data?.store,
+  };
+}
+
+export async function renewStoreSubscriptionWithBackend(
+  token: string,
+  reference: string,
+) {
+  return verifyStoreSubscriptionWithBackend(token, reference);
 }
 
 export async function refreshMobileSessionFromBackend(options?: {

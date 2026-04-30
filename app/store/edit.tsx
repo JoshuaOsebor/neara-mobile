@@ -58,7 +58,7 @@ function buildImageSlots(images: string[]) {
 
 export default function StoreEditScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ store?: string }>();
+  const params = useLocalSearchParams<{ setup?: string; store?: string }>();
   const session = useMobileSession();
   const storeId =
     typeof params.store === "string" && params.store
@@ -68,8 +68,6 @@ export default function StoreEditScreen() {
   const [storeName, setStoreName] = useState(session.primaryStoreName);
   const [category, setCategory] = useState(session.primaryStoreCategory);
   const [address, setAddress] = useState(session.primaryStoreAddress);
-  const [country, setCountry] = useState("Nigeria");
-  const [stateRegion, setStateRegion] = useState("");
   const [storePhone, setStorePhone] = useState(session.storePhoneNumber);
   const [description, setDescription] = useState("");
   const [headerImages, setHeaderImages] = useState<string[]>(
@@ -92,6 +90,8 @@ export default function StoreEditScreen() {
   const [editingImageIndex, setEditingImageIndex] = useState<number | null>(
     null,
   );
+  const isSetupFlow =
+    typeof params.setup === "string" && params.setup.trim() === "1";
 
   const canEdit = useMemo(
     () =>
@@ -130,8 +130,6 @@ export default function StoreEditScreen() {
       setStoreName(store.storeName || "");
       setCategory(store.category || "");
       setAddress(store.address || "");
-      setCountry(store.country || "Nigeria");
-      setStateRegion(store.state || "");
       setStorePhone(store.phoneNumber || "");
       setDescription(store.description || "");
       setDeliveryAvailable(Boolean(store.deliveryAvailable));
@@ -266,7 +264,6 @@ export default function StoreEditScreen() {
     const result = await updateStoreWithBackend(session.authToken, storeId, {
       address: address.trim(),
       category: category.trim(),
-      country: country.trim(),
       delivery_available: deliveryAvailable,
       description: description.trim(),
       header_images: normalizedHeaderImages,
@@ -274,7 +271,6 @@ export default function StoreEditScreen() {
       latitude: locationCoordinates?.latitude,
       longitude: locationCoordinates?.longitude,
       phone_number: storePhone.trim(),
-      state: stateRegion.trim(),
       store_name: storeName.trim(),
     });
 
@@ -326,7 +322,12 @@ export default function StoreEditScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
-            <BackPillButton fallbackHref={`/store/${storeId}`} />
+            <BackPillButton
+              fallbackHref={isSetupFlow ? "/(tabs)/home" : `/store/${storeId}`}
+              navigationMode={
+                isSetupFlow ? "replaceFallback" : "backOrFallback"
+              }
+            />
             <Text style={styles.headerLabel}>My Store</Text>
           </View>
 
@@ -337,195 +338,185 @@ export default function StoreEditScreen() {
               pin.
             </Text>
 
-            {isLoadingStore ? (
-              <View style={styles.notice}>
-                <Text style={styles.noticeText}>
-                  Loading your current store details...
-                </Text>
-              </View>
-            ) : null}
+            <View style={styles.formStack}>
+              {isLoadingStore ? (
+                <View style={styles.notice}>
+                  <Text style={styles.noticeText}>
+                    Loading your current store details...
+                  </Text>
+                </View>
+              ) : null}
 
-            <FormField
-              label="Store Name"
-              onChangeText={setStoreName}
-              value={storeName}
-              placeholder="Enter store name"
-            />
-            <FormField
-              label="Category"
-              onChangeText={setCategory}
-              value={category}
-              placeholder="e.g. Grocery"
-            />
-            <FormField
-              label="Display Address"
-              hint="This address is display text only. The real store location still comes from the map pin below."
-              multiline
-              onChangeText={setAddress}
-              value={address}
-              placeholder="Enter display address"
-            />
-            <FormField
-              label="Country"
-              onChangeText={setCountry}
-              value={country}
-              placeholder="Nigeria"
-            />
-            <FormField
-              label="State / City"
-              onChangeText={setStateRegion}
-              value={stateRegion}
-              placeholder="Lagos"
-            />
-            <FormField
-              label="Phone Number"
-              onChangeText={setStorePhone}
-              value={storePhone}
-              placeholder="0801 234 5678"
-            />
-            <FormField
-              label="Store Description"
-              multiline
-              onChangeText={setDescription}
-              value={description}
-              placeholder="Short store description"
-            />
+              <FormField
+                label="Store Name"
+                onChangeText={setStoreName}
+                value={storeName}
+                placeholder="Enter store name"
+              />
+              <FormField
+                label="Category"
+                onChangeText={setCategory}
+                value={category}
+                placeholder="e.g. Grocery"
+              />
+              <FormField
+                label="Display Address"
+                hint="This address is display text only. The real store location still comes from the map pin below."
+                multiline
+                onChangeText={setAddress}
+                value={address}
+                placeholder="Enter display address"
+              />
+              <FormField
+                label="Phone Number"
+                onChangeText={setStorePhone}
+                value={storePhone}
+                placeholder="0801 234 5678"
+              />
+              <FormField
+                label="Store Description"
+                multiline
+                onChangeText={setDescription}
+                value={description}
+                placeholder="Short store description"
+              />
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Delivery Available</Text>
-              <View style={styles.optionRow}>
-                {DELIVERY_OPTIONS.map((option) => {
-                  const active = deliveryAvailable === option.value;
-                  return (
-                    <TouchableOpacity
-                      key={option.label}
-                      activeOpacity={0.85}
-                      onPress={() => setDeliveryAvailable(option.value)}
-                      style={[
-                        styles.optionChip,
-                        active && styles.optionChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.optionChipText,
-                          active && styles.optionChipTextActive,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Header Images</Text>
-              <View style={styles.imageGrid}>
-                {imageSlots.map((image, index) => (
-                  <View
-                    key={`header-image:${index}`}
-                    style={[
-                      styles.imageSlot,
-                      index === 0 && styles.imageSlotPrimary,
-                      imageSlots.length === 1 && styles.imageSlotSingle,
-                      imageSlots.length === 2 &&
-                        index > 0 &&
-                        styles.imageSlotHalf,
-                    ]}
-                  >
-                    {image ? (
-                      <AppImage
-                        contentFit="cover"
-                        style={[
-                          styles.imagePreview,
-                          index === 0 && styles.imagePreviewPrimary,
-                        ]}
-                        uri={image}
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.imagePlaceholder,
-                          index === 0 && styles.imagePlaceholderPrimary,
-                        ]}
-                      >
-                        <Text style={styles.imagePlaceholderText}>
-                          Add image
-                        </Text>
-                      </View>
-                    )}
-
-                    <View style={styles.imageActions}>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Delivery Available</Text>
+                <View style={styles.optionRow}>
+                  {DELIVERY_OPTIONS.map((option) => {
+                    const active = deliveryAvailable === option.value;
+                    return (
                       <TouchableOpacity
+                        key={option.label}
                         activeOpacity={0.85}
-                        onPress={() => handleEditImage(index)}
-                        style={styles.imageActionButton}
+                        onPress={() => setDeliveryAvailable(option.value)}
+                        style={[
+                          styles.optionChip,
+                          active && styles.optionChipActive,
+                        ]}
                       >
-                        <Text style={styles.imageActionButtonText}>
-                          {editingImageIndex === index ? "Loading..." : "Edit"}
+                        <Text
+                          style={[
+                            styles.optionChipText,
+                            active && styles.optionChipTextActive,
+                          ]}
+                        >
+                          {option.label}
                         </Text>
                       </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Header Images</Text>
+                <View style={styles.imageGrid}>
+                  {imageSlots.map((image, index) => (
+                    <View
+                      key={`header-image:${index}`}
+                      style={[
+                        styles.imageSlot,
+                        index === 0 && styles.imageSlotPrimary,
+                        imageSlots.length === 1 && styles.imageSlotSingle,
+                        imageSlots.length === 2 &&
+                          index > 0 &&
+                          styles.imageSlotHalf,
+                      ]}
+                    >
                       {image ? (
+                        <AppImage
+                          contentFit="cover"
+                          style={[
+                            styles.imagePreview,
+                            index === 0 && styles.imagePreviewPrimary,
+                          ]}
+                          uri={image}
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.imagePlaceholder,
+                            index === 0 && styles.imagePlaceholderPrimary,
+                          ]}
+                        >
+                          <Text style={styles.imagePlaceholderText}>
+                            Add image
+                          </Text>
+                        </View>
+                      )}
+
+                      <View style={styles.imageActions}>
                         <TouchableOpacity
                           activeOpacity={0.85}
-                          onPress={() => handleRemoveImage(index)}
-                          style={styles.imageActionSecondaryButton}
+                          onPress={() => handleEditImage(index)}
+                          style={styles.imageActionButton}
                         >
-                          <Text style={styles.imageActionSecondaryText}>
-                            Remove
+                          <Text style={styles.imageActionButtonText}>
+                            {editingImageIndex === index ? "Loading..." : "Edit"}
                           </Text>
                         </TouchableOpacity>
-                      ) : null}
+                        {image ? (
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => handleRemoveImage(index)}
+                            style={styles.imageActionSecondaryButton}
+                          >
+                            <Text style={styles.imageActionSecondaryText}>
+                              Remove
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  ))}
+                </View>
               </View>
-            </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Store Pin</Text>
-              <Text style={styles.helperText}>
-                Move the pin if the true store location changed. The pin
-                coordinates remain the real location everywhere in the app.
-              </Text>
-              <StoreLocationPicker
-                address={address}
-                coordinates={locationCoordinates}
-                onChange={setLocationCoordinates}
-                storeName={storeName}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Store Pin</Text>
+                <Text style={styles.helperText}>
+                  Move the pin if the true store location changed. The pin
+                  coordinates remain the real location everywhere in the app.
+                </Text>
+                <StoreLocationPicker
+                  address={address}
+                  coordinates={locationCoordinates}
+                  onChange={setLocationCoordinates}
+                  storeName={storeName}
+                />
+              </View>
+
+              {notice ? (
+                <View style={styles.notice}>
+                  <Text style={styles.noticeText}>{notice}</Text>
+                </View>
+              ) : null}
+
+              <Button
+                label={isSubmitting ? "Saving..." : "Save Store Changes"}
+                onPress={() => void handleSubmit()}
+                disabled={isSubmitting}
+                style={styles.formButton}
+              />
+
+              <Button
+                label="Preview Store"
+                onPress={() => router.push(`/store/${storeId}?preview=customer`)}
+                variant="secondary"
+                style={[styles.formButton, styles.secondaryAction]}
+              />
+
+              <Button
+                label="Manage Products"
+                onPress={() =>
+                  router.push(`/store/products/add?store=${storeId}`)
+                }
+                variant="secondary"
+                style={[styles.formButton, styles.secondaryAction]}
               />
             </View>
-
-            {notice ? (
-              <View style={styles.notice}>
-                <Text style={styles.noticeText}>{notice}</Text>
-              </View>
-            ) : null}
-
-            <Button
-              label={isSubmitting ? "Saving..." : "Save Store Changes"}
-              onPress={() => void handleSubmit()}
-              disabled={isSubmitting}
-              style={styles.formButton}
-            />
-
-            <Button
-              label="Preview Store"
-              onPress={() => router.push(`/store/${storeId}?preview=customer`)}
-              variant="secondary"
-              style={[styles.formButton, styles.secondaryAction]}
-            />
-
-            <Button
-              label="Manage Products"
-              onPress={() =>
-                router.push(`/store/products/add?store=${storeId}`)
-              }
-              variant="secondary"
-              style={[styles.formButton, styles.secondaryAction]}
-            />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -564,19 +555,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 24,
   },
-  backButton: {
-    backgroundColor: "rgba(255,255,255,0.05)",
-    borderColor: BORDER,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  backButtonText: {
-    color: theme.colors.text,
-    fontSize: 14,
-    fontWeight: "700",
-  },
   headerLabel: {
     color: "#B8C2D9",
     fontSize: 12,
@@ -589,7 +567,7 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
     borderRadius: 28,
     borderWidth: 1,
-    padding: 20,
+    padding: theme.form.containerPadding,
   },
   title: {
     color: theme.colors.text,
@@ -600,11 +578,14 @@ const styles = StyleSheet.create({
     color: "#C7D2E5",
     fontSize: 14,
     lineHeight: 21,
-    marginTop: 8,
+    marginTop: theme.form.labelGap,
+  },
+  formStack: {
+    gap: theme.form.fieldGap,
+    marginTop: theme.form.sectionGap,
   },
   fieldGroup: {
-    gap: 6,
-    marginTop: 16,
+    gap: theme.form.labelGap,
   },
   fieldLabel: {
     color: "#C7D2E5",
@@ -743,7 +724,6 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
     borderRadius: 16,
     borderWidth: 1,
-    marginTop: 18,
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
@@ -763,10 +743,10 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   formButton: {
-    marginTop: 22,
+    marginTop: 0,
   },
   secondaryAction: {
-    marginTop: 14,
+    marginTop: 0,
   },
   primaryButtonText: {
     color: "#0A0F1F",

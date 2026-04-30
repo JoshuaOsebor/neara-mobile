@@ -271,7 +271,18 @@ MIDDLEWARE
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 // Parse request bodies
-app.use(express.json({ limit: `${appConfig.bodyLimitMb}mb` }));
+app.use(
+  express.json({
+    limit: `${appConfig.bodyLimitMb}mb`,
+    verify: (req, res, buffer) => {
+      if (
+        String(req.originalUrl || "").startsWith("/payments/webhooks/paystack")
+      ) {
+        req.rawBody = buffer.toString("utf8");
+      }
+    },
+  }),
+);
 app.use(
   express.urlencoded({ extended: true, limit: `${appConfig.bodyLimitMb}mb` }),
 );
@@ -498,7 +509,7 @@ START SERVER
 */
 
 const PORT = Number(process.env.PORT) || appConfig.port;
-const HOST = "0.0.0.0";
+const HOST = String(appConfig.host || "0.0.0.0").trim() || "0.0.0.0";
 
 function validateRequiredEnv() {
   const missing = ["DATABASE_URL", "JWT_SECRET"].filter(

@@ -1,12 +1,28 @@
-import { useRouter } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Linking from "expo-linking";
+import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useMemo, useState } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AppState,
+  type AppStateStatus,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { Button } from "@/components/ui/button";
 import { ScreenCard } from "@/components/ui/screen-card";
 import { theme } from "@/constants/theme";
+import {
+  initializeStoreSubscriptionWithBackend,
+  refreshMobileSessionFromBackend,
+  verifyStoreSubscriptionWithBackend,
+} from "@/services/auth-api";
 import {
   updateMobileSession,
   useMobileSession,
@@ -21,40 +37,417 @@ const STORE_PLAN_META = {
   title: "Basic Store",
 };
 
+const PENDING_STORE_REFERENCE_KEY = "neara:store:pending-reference:v1";
+const VERIFY_POLL_INTERVAL_MS = 2500;
+const VERIFY_POLL_MAX_ATTEMPTS = 20;
+
+type PendingReferenceRecord = {
+  createdAt: number;
+  reference: string;
+};
+
+async function savePendingStoreReference(reference: string) {
+  const payload: PendingReferenceRecord = {
+    createdAt: Date.now(),
+    reference,
+  };
+  await AsyncStorage.setItem(
+    PENDING_STORE_REFERENCE_KEY,
+    JSON.stringify(payload),
+  );
+}
+
+async function loadPendingStoreReference() {
+  const raw = await AsyncStorage.getItem(PENDING_STORE_REFERENCE_KEY);
+
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingReferenceRecord>;
+    const reference = String(parsed.reference || "").trim();
+    const createdAt = Number(parsed.createdAt);
+
+    if (!reference) {
+      return null;
+    }
+
+    return {
+      createdAt: Number.isFinite(createdAt) ? createdAt : Date.now(),
+      reference,
+    };
+  } catch {
+    // Backward compatibility for older builds that stored only the reference.
+    const reference = String(raw || "").trim();
+
+    return reference
+      ? {
+          createdAt: 0,
+          reference,
+        }
+      : null;
+  }
+}
+
+async function clearPendingStoreReference() {
+  await AsyncStorage.removeItem(PENDING_STORE_REFERENCE_KEY);
+}
+
+function mapStorePaymentErrorMessage(code: string, fallback: string) {
+  if (code === "PAY_STORE_VERIFY_AMOUNT_INCOMPLETE") {
+    return "Payment amount was not complete. Please try again or contact support.";
+  }
+
+  if (code === "PAY_STORE_VERIFY_AMOUNT_MISMATCH") {
+    return "Payment amount does not match this plan. Please contact support.";
+  }
+
+  if (code === "PAY_STORE_VERIFY_CURRENCY_INVALID") {
+    return "Only NGN payments are accepted for this plan.";
+  }
+
+  if (
+    code === "PAY_STORE_VERIFY_PENDING" ||
+    code === "PAY_STORE_VERIFY_TEMPORARY_ISSUE" ||
+    code === "PAY_STORE_VERIFY_UNAVAILABLE" ||
+    code === "PAY_STORE_VERIFY_NOT_FOUND"
+  ) {
+    return "We couldn't confirm this payment yet. Tap Confirm payment.";
+  }
+
+  return fallback;
+}
+
 export default function StorePaymentScreen() {
   const router = useRouter();
   const session = useMobileSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isProcessingPendingPayment, setIsProcessingPendingPayment] =
+    useState(false);
+  const [hasPendingReference, setHasPendingReference] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     type: "error" | "success";
   } | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const isVerifyingPendingRef = useRef(false);
+  const verifyPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
   const plan = useMemo(() => STORE_PLAN_META, []);
-  const isRenewal = session.isAuthenticated && session.isStoreOwner;
+  const rawStoreId = String(session.primaryStoreId || "").trim();
+  const parsedStoreId = rawStoreId ? Number(rawStoreId) : NaN;
+  const storeId =
+    Number.isInteger(parsedStoreId) && parsedStoreId > 0
+      ? parsedStoreId
+      : undefined;
+  const mode: "initial" | "renewal" = storeId ? "renewal" : "initial";
+
+  const verifyPendingReference = useCallback(
+    async (
+      reference: string,
+      options?: {
+        attempt?: number;
+        forceSingleCheck?: boolean;
+        startedAt?: number;
+        suppressPendingNotice?: boolean;
+      },
+    ) => {
+      if (!session.authToken) {
+        setNotice({
+          text: "Your session has ended. Please sign in again.",
+          type: "error",
+        });
+        return;
+      }
+
+      const attempt = options?.attempt ?? 0;
+      const forceSingleCheck = options?.forceSingleCheck === true;
+      const startedAt = options?.startedAt ?? Date.now();
+
+      if (verifyPollTimeoutRef.current) {
+        clearTimeout(verifyPollTimeoutRef.current);
+        verifyPollTimeoutRef.current = null;
+      }
+
+      if (attempt === 0) {
+        setIsProcessingPendingPayment(true);
+      }
+
+      const verifyResult = await verifyStoreSubscriptionWithBackend(
+        session.authToken,
+        reference,
+      );
+
+      if (verifyResult.ok) {
+        await clearPendingStoreReference();
+        setHasPendingReference(false);
+        await updateMobileSession({
+          storePlan: "basic",
+          storeSubscriptionExpiresAt:
+            verifyResult.store?.subscription_expires_at || null,
+          storeSubscriptionStatus:
+            verifyResult.store?.subscription_status || "active",
+        });
+        await refreshMobileSessionFromBackend({ force: true });
+        setIsProcessingPendingPayment(false);
+        setNotice({
+          text: verifyResult.message || "Store subscription activated.",
+          type: "success",
+        });
+        if (verifyResult.requiresStoreSetup) {
+          const setupStoreId =
+            typeof verifyResult.store?.id === "number"
+              ? String(verifyResult.store.id)
+              : "";
+          router.replace(
+            setupStoreId
+              ? `/store/edit?store=${setupStoreId}&setup=1`
+              : "/store/edit?setup=1",
+          );
+        } else {
+          router.replace("/(tabs)/home");
+        }
+        return;
+      }
+
+      const errorCode = String(verifyResult.code || "").trim();
+
+      if (errorCode === "PAY_STORE_VERIFY_PENDING") {
+        const exhaustedRetryWindow = attempt >= VERIFY_POLL_MAX_ATTEMPTS;
+
+        if (!exhaustedRetryWindow && !forceSingleCheck) {
+          verifyPollTimeoutRef.current = setTimeout(() => {
+            void verifyPendingReference(reference, {
+              attempt: attempt + 1,
+              forceSingleCheck,
+              startedAt,
+              suppressPendingNotice: true,
+            });
+          }, VERIFY_POLL_INTERVAL_MS);
+          return;
+        }
+
+        if (forceSingleCheck) {
+          await clearPendingStoreReference();
+          setHasPendingReference(false);
+        }
+
+        setIsProcessingPendingPayment(false);
+        setNotice({
+          text: forceSingleCheck
+            ? "Payment was not completed. Please try again."
+            : "We couldn't confirm this payment yet. Tap Confirm payment.",
+          type: "error",
+        });
+        return;
+      }
+
+      if (
+        errorCode === "PAY_STORE_VERIFY_REFERENCE_INVALID" ||
+        errorCode === "PAY_STORE_VERIFY_PURPOSE_MISMATCH" ||
+        errorCode === "PAY_STORE_VERIFY_NOT_SUCCESSFUL" ||
+        errorCode === "PAY_STORE_VERIFY_NOT_OWNER" ||
+        errorCode === "PAY_STORE_VERIFY_AMOUNT_INCOMPLETE" ||
+        errorCode === "PAY_STORE_VERIFY_AMOUNT_MISMATCH" ||
+        errorCode === "PAY_STORE_VERIFY_CURRENCY_INVALID"
+      ) {
+        await clearPendingStoreReference();
+        setHasPendingReference(false);
+      }
+
+      setIsProcessingPendingPayment(false);
+      setNotice({
+        text: mapStorePaymentErrorMessage(errorCode, verifyResult.error),
+        type: "error",
+      });
+    },
+    [router, session.authToken],
+  );
+
+  const refreshPendingReferenceState = useCallback(async () => {
+    const pendingReference = await loadPendingStoreReference();
+
+    if (!pendingReference) {
+      setHasPendingReference(false);
+      return null;
+    }
+
+    setHasPendingReference(true);
+    return pendingReference;
+  }, []);
+
+  const triggerPendingVerification = useCallback(async () => {
+    if (!session.authToken || isVerifyingPendingRef.current) {
+      return;
+    }
+
+    const pendingReference = await refreshPendingReferenceState();
+
+    if (!pendingReference) {
+      return;
+    }
+
+    isVerifyingPendingRef.current = true;
+
+    try {
+      await verifyPendingReference(pendingReference.reference, {
+        startedAt: pendingReference.createdAt,
+        suppressPendingNotice: true,
+      });
+    } finally {
+      isVerifyingPendingRef.current = false;
+    }
+  }, [refreshPendingReferenceState, session.authToken, verifyPendingReference]);
+
+  useEffect(() => {
+    void refreshPendingReferenceState();
+  }, [refreshPendingReferenceState]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      const wasBackgrounded =
+        appStateRef.current === "inactive" ||
+        appStateRef.current === "background";
+
+      appStateRef.current = nextState;
+
+      if (!wasBackgrounded || nextState !== "active") {
+        return;
+      }
+
+      void triggerPendingVerification();
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [triggerPendingVerification]);
+
+  useEffect(() => {
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      const parsed = Linking.parse(url);
+      const flowParam = parsed.queryParams?.payment_flow;
+      const paymentFlow = Array.isArray(flowParam) ? flowParam[0] : flowParam;
+
+      if (paymentFlow && String(paymentFlow).toLowerCase() !== "store") {
+        return;
+      }
+
+      void triggerPendingVerification();
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [triggerPendingVerification]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+
+      async function runFocusChecks() {
+        if (cancelled) {
+          return;
+        }
+
+        await triggerPendingVerification();
+      }
+
+      void runFocusChecks();
+
+      return () => {
+        cancelled = true;
+        if (verifyPollTimeoutRef.current) {
+          clearTimeout(verifyPollTimeoutRef.current);
+          verifyPollTimeoutRef.current = null;
+        }
+      };
+    }, [triggerPendingVerification]),
+  );
 
   const handleContinue = async () => {
-    if (isSubmitting) {
+    if (isSubmitting || isProcessingPendingPayment) {
       return;
     }
 
     setIsSubmitting(true);
     setNotice(null);
 
-    if (isRenewal) {
+    if (!session.isAuthenticated || !session.authToken) {
       setNotice({
-        text: "Store renewal checkout is not connected yet. This screen is prepared for initialize/verify payment endpoints.",
+        text: "Please sign in to continue.",
         type: "error",
       });
       setIsSubmitting(false);
       return;
     }
 
-    await updateMobileSession({
-      storePlan: "basic",
+    const pendingReference = await refreshPendingReferenceState();
+
+    if (pendingReference) {
+      setNotice({
+        text: "Checking your previous store payment...",
+        type: "error",
+      });
+      await verifyPendingReference(pendingReference.reference, {
+        startedAt: pendingReference.createdAt,
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    const callbackUrl = Linking.createURL("/store-payment", {
+      queryParams: { payment_flow: "store" },
     });
 
+    const initResult = await initializeStoreSubscriptionWithBackend(
+      session.authToken,
+      {
+        callbackUrl,
+        mode,
+        ...(storeId !== undefined ? { storeId } : {}),
+      },
+    );
+
+    if (!initResult.ok) {
+      setNotice({
+        text: initResult.error,
+        type: "error",
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (!initResult.authorizationUrl) {
+      setNotice({
+        text: "No checkout URL was returned by the payment service.",
+        type: "error",
+      });
+      setIsSubmitting(false);
+      return;
+    }
+
+    await savePendingStoreReference(initResult.reference);
+    setHasPendingReference(true);
+
+    const browserResult = await WebBrowser.openBrowserAsync(
+      initResult.authorizationUrl,
+    );
+
+    if (browserResult.type === "cancel") {
+      setNotice({
+        text: "We couldn't confirm this payment yet. Tap Confirm payment.",
+        type: "error",
+      });
+    }
+
+    await verifyPendingReference(initResult.reference, {
+      startedAt: Date.now(),
+    });
     setIsSubmitting(false);
-    router.replace("/signup?storePlan=basic");
   };
 
   return (
@@ -74,10 +467,10 @@ export default function StorePaymentScreen() {
           <ScreenCard style={styles.panel}>
             <Text style={styles.eyebrow}>Neara Store Mode</Text>
             <Text style={styles.title}>
-              {isRenewal ? "Renew Your Store" : "Start Your Store"}
+              {mode === "renewal" ? "Renew Your Store" : "Start Your Store"}
             </Text>
             <Text style={styles.subtitle}>
-              {isRenewal
+              {mode === "renewal"
                 ? "Renew your monthly plan to stay visible on Neara."
                 : "Secure your plan and continue."}
             </Text>
@@ -93,7 +486,7 @@ export default function StorePaymentScreen() {
                 <Text style={styles.benefitsTitle}>Next</Text>
                 <View style={styles.noticeBullets}>
                   <Text style={styles.noticeBullet}>
-                    {isRenewal
+                    {mode === "renewal"
                       ? "• Reactivate store visibility"
                       : "• Continue setup"}
                   </Text>
@@ -103,21 +496,48 @@ export default function StorePaymentScreen() {
               </View>
 
               <Text style={styles.ctaPrompt}>
-                {isRenewal ? "Renew now" : "Start today"}
+                {mode === "renewal" ? "Renew now" : "Start today"}
               </Text>
 
               <Button
-                disabled={isSubmitting}
+                disabled={isSubmitting || isProcessingPendingPayment}
                 label={
-                  isSubmitting
-                    ? "Processing..."
-                    : isRenewal
+                  isSubmitting || isProcessingPendingPayment
+                    ? "Checking payment..."
+                    : mode === "renewal"
                       ? "Renew ₦1,000"
                       : "Pay ₦1,000"
                 }
                 onPress={() => void handleContinue()}
                 style={styles.primaryButton}
               />
+
+              {hasPendingReference ? (
+                <Button
+                  disabled={isSubmitting}
+                  label="Confirm payment"
+                  onPress={async () => {
+                    const pendingReference = await refreshPendingReferenceState();
+
+                    if (!pendingReference) {
+                      setNotice({
+                        text: "No pending payment was found.",
+                        type: "error",
+                      });
+                      return;
+                    }
+
+                    setIsSubmitting(true);
+                    await verifyPendingReference(pendingReference.reference, {
+                      forceSingleCheck: true,
+                      startedAt: pendingReference.createdAt,
+                    });
+                    setIsSubmitting(false);
+                  }}
+                  style={styles.secondaryButton}
+                  variant="secondary"
+                />
+              ) : null}
             </View>
 
             {notice ? (

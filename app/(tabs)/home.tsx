@@ -3,8 +3,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   Animated,
-  Easing,
   KeyboardAvoidingView,
   PanResponder,
   Platform,
@@ -86,7 +86,7 @@ export default function HomeScreen() {
     errorMessage: locationErrorMessage,
     isLoading: isLocationLoading,
     permissionStatus,
-    refreshLocation,
+    refreshLocationSilently,
     requestLocationPermission,
   } = useLocation({ requestOnMount: true });
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
@@ -156,15 +156,13 @@ export default function HomeScreen() {
   );
   const collapsedPeekHeight = isSmallScreen ? 92 : 104;
   const maxSheetOffset = Math.max(0, sheetHeight - collapsedPeekHeight);
-  const sheetEntranceOpacity = useRef(new Animated.Value(0)).current;
+  const sheetEntranceOpacity = useRef(new Animated.Value(1)).current;
   const sheetTranslateY = useRef(new Animated.Value(0)).current;
   const dragStartOffsetRef = useRef(0);
   const sheetOffsetRef = useRef(0);
   const sheetAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
-  const hasPlayedSheetEntranceRef = useRef(false);
   const [isManuallyCollapsed, setIsManuallyCollapsed] = useState(false);
   const [isMapInteracting, setIsMapInteracting] = useState(false);
-  const [storeLoadKey, setStoreLoadKey] = useState(0);
   const isManuallyCollapsedRef = useRef(false);
   const isMapInteractingRef = useRef(false);
 
@@ -406,12 +404,6 @@ export default function HomeScreen() {
 
       if (didApplyStores) {
         setStoresError("");
-        setStoreLoadKey((prev) => prev + 1);
-        if (__DEV__) {
-          console.info("[home] storeLoadKey incremented after store load", {
-            storeCount: storesResult.mapPins.length,
-          });
-        }
       } else if (storeMarkersRef.current.length === 0) {
         setStoresError("No stores available yet.");
       }
@@ -453,15 +445,7 @@ export default function HomeScreen() {
           });
 
           if (didInjectFocusedStore) {
-            setStoreLoadKey((prev) => prev + 1);
-            if (__DEV__) {
-              console.info(
-                "[home] storeLoadKey incremented after focus marker injection",
-                {
-                  focusStoreId,
-                },
-              );
-            }
+            // Marker list update is enough; avoid remounting the map.
           }
 
           if (__DEV__) {
@@ -669,50 +653,6 @@ export default function HomeScreen() {
     [maxSheetOffset, sheetTranslateY, syncSheetFlags],
   );
 
-  const animateSheetEntrance = useCallback(
-    (targetOffset: number) => {
-      const clamped = Math.max(0, Math.min(targetOffset, maxSheetOffset));
-
-      sheetAnimationRef.current?.stop();
-      sheetEntranceOpacity.setValue(0);
-      sheetTranslateY.setValue(sheetHeight);
-      sheetAnimationRef.current = Animated.parallel([
-        Animated.timing(sheetTranslateY, {
-          toValue: clamped,
-          duration: 720,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(sheetEntranceOpacity, {
-          toValue: 1,
-          duration: 520,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]);
-
-      sheetAnimationRef.current.start(({ finished }) => {
-        if (!finished) {
-          return;
-        }
-
-        sheetOffsetRef.current = clamped;
-        syncSheetFlags(clamped, {
-          manualCollapsed: clamped >= maxSheetOffset * 0.5,
-        });
-        sheetEntranceOpacity.setValue(1);
-        sheetAnimationRef.current = null;
-      });
-    },
-    [
-      maxSheetOffset,
-      sheetEntranceOpacity,
-      sheetHeight,
-      sheetTranslateY,
-      syncSheetFlags,
-    ],
-  );
-
   useEffect(() => {
     setSheetPosition(sheetOffsetRef.current, {
       manualCollapsed: isManuallyCollapsedRef.current,
@@ -720,15 +660,26 @@ export default function HomeScreen() {
   }, [setSheetPosition]);
 
   useEffect(() => {
-    if (hasPlayedSheetEntranceRef.current) {
-      return;
-    }
+    // Deterministic initial render: fully visible and open unless deep-linked
+    // into a focused store context.
+    sheetEntranceOpacity.setValue(1);
+    setSheetPosition(focusStoreId ? maxSheetOffset : 0, {
+      manualCollapsed: Boolean(focusStoreId),
+    });
+  }, [focusStoreId, maxSheetOffset, setSheetPosition, sheetEntranceOpacity]);
 
-    hasPlayedSheetEntranceRef.current = true;
-    animateSheetEntrance(
-      focusStoreId ? maxSheetOffset : sheetOffsetRef.current,
-    );
-  }, [animateSheetEntrance, focusStoreId, maxSheetOffset]);
+  useEffect(() => {
+    // Reset panel state for fresh sessions/logins so stale animation values
+    // never leak across users.
+    sheetEntranceOpacity.setValue(1);
+    setSheetPosition(0, { manualCollapsed: false });
+  }, [
+    session.authToken,
+    session.id,
+    session.isAuthenticated,
+    setSheetPosition,
+    sheetEntranceOpacity,
+  ]);
 
   useEffect(() => {
     isManuallyCollapsedRef.current = isManuallyCollapsed;
@@ -759,6 +710,8 @@ export default function HomeScreen() {
   const handleRequestLocation = useCallback(async () => {
     setUserInteractedWithMap(false);
     setSelectedStoreId(null);
+    // Ensure My Location always targets the user's position instead of any prior store focus.
+    setMapFocusCoordinates(null);
 
     if (__DEV__) {
       console.info("[home] handleRequestLocation triggered", {
@@ -766,36 +719,53 @@ export default function HomeScreen() {
       });
     }
 
-    if (permissionStatus === "denied") {
+    if (permissionStatus !== "granted") {
       const grantedCoordinates = await requestLocationPermission();
 
-      if (grantedCoordinates) {
-        setMapFocusCoordinates(grantedCoordinates);
-        setMapRecenterKey((current) => current + 1);
+      if (!grantedCoordinates) {
+        Alert.alert(
+          "Location unavailable",
+          "Turn on location access to center the map on your position.",
+        );
+        return;
       }
 
+      setMapFocusCoordinates(grantedCoordinates);
+      setMapRecenterKey((current) => current + 1);
       return;
     }
 
-    const nextCoordinates = await refreshLocation();
+    const nextCoordinates = await refreshLocationSilently();
+    const targetCoordinates = nextCoordinates || coordinates;
 
-    if (!nextCoordinates) {
+    if (!targetCoordinates) {
       if (__DEV__) {
-        console.warn("[home] refreshLocation returned no coordinates");
+        console.warn(
+          "[home] no coordinates available for My Location recenter",
+        );
       }
+      Alert.alert(
+        "Location unavailable",
+        "We couldn't get your location yet. Please try again in a moment.",
+      );
       return;
     }
 
-    setMapFocusCoordinates(nextCoordinates);
+    setMapFocusCoordinates(targetCoordinates);
     setMapRecenterKey((current) => current + 1);
 
     if (__DEV__) {
       console.info("[home] recentering map to fetched user location", {
-        latitude: nextCoordinates.latitude,
-        longitude: nextCoordinates.longitude,
+        latitude: targetCoordinates.latitude,
+        longitude: targetCoordinates.longitude,
       });
     }
-  }, [permissionStatus, refreshLocation, requestLocationPermission]);
+  }, [
+    coordinates,
+    permissionStatus,
+    refreshLocationSilently,
+    requestLocationPermission,
+  ]);
 
   const handleSelectStore = useCallback(
     (storeId: string) => {
@@ -917,7 +887,6 @@ export default function HomeScreen() {
       <View style={styles.container}>
         <View style={styles.mapArea}>
           <NearaMapView
-            key={`map-${storeLoadKey}`}
             coordinates={coordinates}
             currentUserId={session.primaryStoreId}
             disableUserLocationRecenter={userInteractedWithMap}

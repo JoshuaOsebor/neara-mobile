@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   panel: {
-    padding: 20,
+    padding: theme.form.containerPadding,
   },
   title: {
     color: theme.colors.text,
@@ -380,15 +380,15 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   settingsStack: {
-    gap: 24,
-    marginTop: 24,
+    gap: theme.form.sectionGap,
+    marginTop: theme.form.sectionGap,
   },
   groupLabel: {
     color: "#B8C2D9",
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 1.8,
-    marginBottom: 10,
+    marginBottom: 12,
     textTransform: "uppercase",
   },
   settingsGroup: {
@@ -434,7 +434,8 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   inlineFieldWrap: {
-    paddingBottom: 14,
+    paddingTop: theme.form.labelGap,
+    paddingBottom: theme.form.fieldGap,
   },
   textField: {
     minHeight: theme.controls.inputHeight,
@@ -444,8 +445,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     color: theme.colors.text,
     fontSize: 15,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: theme.form.inputPaddingHorizontal,
+    paddingVertical: theme.form.inputPaddingVertical,
   },
   preferenceRow: {
     alignItems: "center",
@@ -492,7 +493,7 @@ const styles = StyleSheet.create({
     borderRadius: theme.form.inputRadius,
     borderWidth: 1,
     justifyContent: "center",
-    marginTop: 10,
+    marginTop: theme.form.labelGap,
     minHeight: theme.controls.inputHeight,
     paddingHorizontal: 20,
     width: "100%",

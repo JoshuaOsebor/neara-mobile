@@ -13,10 +13,12 @@ import { navigateBackOrFallback } from "@/services/navigation";
 export function BackPillButton({
   fallbackHref,
   label = "Back",
+  navigationMode = "backOrFallback",
   style,
 }: {
   fallbackHref: Href;
   label?: string;
+  navigationMode?: "backOrFallback" | "replaceFallback";
   style?: StyleProp<ViewStyle>;
 }) {
   const router = useRouter();
@@ -24,7 +26,14 @@ export function BackPillButton({
   return (
     <TouchableOpacity
       activeOpacity={0.85}
-      onPress={() => navigateBackOrFallback(router, fallbackHref)}
+      onPress={() => {
+        if (navigationMode === "replaceFallback") {
+          router.replace(fallbackHref);
+          return;
+        }
+
+        navigateBackOrFallback(router, fallbackHref);
+      }}
       style={[styles.button, style]}
     >
       <Text style={styles.text}>← {label}</Text>

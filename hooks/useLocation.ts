@@ -35,6 +35,7 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
     async (config?: {
       forceRefresh?: boolean;
       requestPermission?: boolean;
+      silent?: boolean;
     }) => {
       if (__DEV__) {
         console.info("[useLocation] resolveLocation start", {
@@ -43,11 +44,13 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
         });
       }
 
-      setState((current) => ({
-        ...current,
-        errorMessage: "",
-        isLoading: true,
-      }));
+      if (!config?.silent) {
+        setState((current) => ({
+          ...current,
+          errorMessage: "",
+          isLoading: true,
+        }));
+      }
 
       try {
         let permissionStatus = await getForegroundLocationPermission();
@@ -72,7 +75,7 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
               permissionStatus === "denied"
                 ? "Location access is off. Turn it on if you want the map to center on you."
                 : "",
-            isLoading: false,
+            isLoading: config?.silent ? current.isLoading : false,
             permissionStatus,
           }));
 
@@ -114,7 +117,7 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
           ...current,
           errorMessage:
             "We couldn't get your location just yet. Try again in a moment.",
-          isLoading: false,
+          isLoading: config?.silent ? current.isLoading : false,
         }));
 
         if (__DEV__) {
@@ -143,6 +146,12 @@ export function useLocation(options?: { requestOnMount?: boolean }) {
     ...state,
     refreshLocation: () =>
       resolveLocation({ forceRefresh: true, requestPermission: true }),
+    refreshLocationSilently: () =>
+      resolveLocation({
+        forceRefresh: true,
+        requestPermission: false,
+        silent: true,
+      }),
     requestLocationPermission: () =>
       resolveLocation({ forceRefresh: false, requestPermission: true }),
   };

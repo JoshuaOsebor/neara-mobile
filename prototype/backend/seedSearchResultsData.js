@@ -3,16 +3,33 @@ require("dotenv").config();
 const bcrypt = require("bcrypt");
 const { Pool } = require("pg");
 const ensureSchema = require("./config/ensureSchema");
+const { database, runtime } = require("./config/env");
 const {
   purgeManagedSeedStores,
   STORE_BLUEPRINTS,
 } = require("./seedData/osborneStores");
 
+function buildSslConfig() {
+  if (database.ssl === "disable") {
+    return false;
+  }
+
+  if (database.ssl === "require") {
+    return {
+      rejectUnauthorized: false,
+    };
+  }
+
+  return runtime.isProduction
+    ? {
+        rejectUnauthorized: false,
+      }
+    : false;
+}
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false,
-  },
+  ssl: buildSslConfig(),
   max: 5,
 });
 

@@ -1,10 +1,13 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Linking from "expo-linking";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AppState,
+  type AppStateStatus,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +20,7 @@ import { BackPillButton } from "@/components/ui/back-pill-button";
 import { theme } from "@/constants/theme";
 import {
   buildSessionPatchFromAuthUser,
+  fetchPaymentTransactionStatusWithBackend,
   initializeProSubscriptionWithBackend,
   verifyProSubscriptionWithBackend,
 } from "@/services/auth-api";
@@ -38,15 +42,56 @@ const UPGRADE_BENEFITS = [
 ];
 
 const PENDING_PRO_REFERENCE_KEY = "neara:pro:pending-reference:v1";
+const VERIFY_POLL_INTERVAL_MS = 2500;
+const VERIFY_POLL_MAX_ATTEMPTS = 20;
+
+type PendingReferenceRecord = {
+  createdAt: number;
+  reference: string;
+};
 
 async function savePendingProReference(reference: string) {
-  await AsyncStorage.setItem(PENDING_PRO_REFERENCE_KEY, reference);
+  const payload: PendingReferenceRecord = {
+    createdAt: Date.now(),
+    reference,
+  };
+  await AsyncStorage.setItem(
+    PENDING_PRO_REFERENCE_KEY,
+    JSON.stringify(payload),
+  );
 }
 
 async function loadPendingProReference() {
   const raw = await AsyncStorage.getItem(PENDING_PRO_REFERENCE_KEY);
-  const reference = String(raw || "").trim();
-  return reference || null;
+
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingReferenceRecord>;
+    const reference = String(parsed.reference || "").trim();
+    const createdAt = Number(parsed.createdAt);
+
+    if (!reference) {
+      return null;
+    }
+
+    return {
+      createdAt: Number.isFinite(createdAt) ? createdAt : Date.now(),
+      reference,
+    };
+  } catch {
+    // Backward compatibility for older builds that stored only the reference.
+    const reference = String(raw || "").trim();
+
+    return reference
+      ? {
+          createdAt: 0,
+          reference,
+        }
+      : null;
+  }
 }
 
 async function clearPendingProReference() {
@@ -58,12 +103,44 @@ type Notice = {
   text: string;
 } | null;
 
+function mapProPaymentErrorMessage(code: string, fallback: string) {
+  if (code === "PAY_PRO_VERIFY_AMOUNT_INCOMPLETE") {
+    return "Payment amount was not complete. Please try again or contact support.";
+  }
+
+  if (code === "PAY_PRO_VERIFY_AMOUNT_MISMATCH") {
+    return "Payment amount does not match this plan. Please contact support.";
+  }
+
+  if (code === "PAY_PRO_VERIFY_CURRENCY_INVALID") {
+    return "Only NGN payments are accepted for this plan.";
+  }
+
+  if (
+    code === "PAY_PRO_VERIFY_PENDING" ||
+    code === "PAY_PRO_VERIFY_TEMPORARY_ISSUE" ||
+    code === "PAY_PRO_VERIFY_UNAVAILABLE" ||
+    code === "PAY_PRO_VERIFY_NOT_FOUND"
+  ) {
+    return "We couldn't confirm this payment yet. Tap Confirm payment.";
+  }
+
+  return fallback;
+}
+
 export default function UpgradeScreen() {
   const router = useRouter();
   const session = useMobileSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isProcessingPendingPayment, setIsProcessingPendingPayment] =
+    useState(false);
+  const [hasPendingReference, setHasPendingReference] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const isVerifyingPendingRef = useRef(false);
+  const verifyPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
   const hydrated = true;
   const hasToken = session.isAuthenticated;
@@ -83,6 +160,7 @@ export default function UpgradeScreen() {
       }
 
       await clearPendingProReference();
+      setHasPendingReference(false);
       await updateMobileSession(
         buildSessionPatchFromAuthUser(user, session.authToken),
       );
@@ -95,8 +173,28 @@ export default function UpgradeScreen() {
     [router, session.authToken],
   );
 
+  const refreshPendingReferenceState = useCallback(async () => {
+    const pendingReference = await loadPendingProReference();
+
+    if (!pendingReference) {
+      setHasPendingReference(false);
+      return null;
+    }
+
+    setHasPendingReference(true);
+    return pendingReference;
+  }, []);
+
   const verifyPendingReference = useCallback(
-    async (reference: string, options?: { suppressPendingNotice?: boolean }) => {
+    async (
+      reference: string,
+      options?: {
+        attempt?: number;
+        forceSingleCheck?: boolean;
+        startedAt?: number;
+        suppressPendingNotice?: boolean;
+      },
+    ) => {
       if (!session.authToken) {
         setNotice({
           type: "error",
@@ -105,44 +203,157 @@ export default function UpgradeScreen() {
         return;
       }
 
+      const attempt = options?.attempt ?? 0;
+      const forceSingleCheck = options?.forceSingleCheck === true;
+      const startedAt = options?.startedAt ?? Date.now();
+
+      if (verifyPollTimeoutRef.current) {
+        clearTimeout(verifyPollTimeoutRef.current);
+        verifyPollTimeoutRef.current = null;
+      }
+
+      if (attempt === 0) {
+        setIsProcessingPendingPayment(true);
+      }
+
       const verifyResult = await verifyProSubscriptionWithBackend(
         session.authToken,
         reference,
       );
 
       if (verifyResult.ok) {
-        await handleSuccessfulVerification(verifyResult.user, verifyResult.message);
+        setIsProcessingPendingPayment(false);
+        await handleSuccessfulVerification(
+          verifyResult.user,
+          verifyResult.message,
+        );
         return;
       }
 
       const errorCode = String(verifyResult.code || "").trim();
+      const shouldCheckTransactionStatus =
+        errorCode === "PAY_PRO_VERIFY_PENDING" ||
+        errorCode === "PAY_PRO_VERIFY_TEMPORARY_ISSUE" ||
+        errorCode === "PAY_PRO_VERIFY_UNAVAILABLE" ||
+        errorCode === "PAY_PRO_VERIFY_NOT_FOUND";
+
+      if (shouldCheckTransactionStatus) {
+        const transactionStatusResult =
+          await fetchPaymentTransactionStatusWithBackend(
+            session.authToken,
+            reference,
+          );
+
+        if (
+          transactionStatusResult.ok &&
+          transactionStatusResult.paymentStatus === "paid" &&
+          transactionStatusResult.user
+        ) {
+          setIsProcessingPendingPayment(false);
+          await handleSuccessfulVerification(
+            transactionStatusResult.user,
+            transactionStatusResult.message,
+          );
+          return;
+        }
+      }
 
       if (errorCode === "PAY_PRO_VERIFY_PENDING") {
-        if (!options?.suppressPendingNotice) {
-          setNotice({
-            type: "error",
-            text: "Your payment is still processing. Please wait a moment and try again.",
-          });
+        const exhaustedRetryWindow = attempt >= VERIFY_POLL_MAX_ATTEMPTS;
+
+        if (!exhaustedRetryWindow && !forceSingleCheck) {
+          verifyPollTimeoutRef.current = setTimeout(() => {
+            void verifyPendingReference(reference, {
+              attempt: attempt + 1,
+              forceSingleCheck,
+              startedAt,
+              suppressPendingNotice: true,
+            });
+          }, VERIFY_POLL_INTERVAL_MS);
+          return;
         }
+
+        if (forceSingleCheck) {
+          await clearPendingProReference();
+          setHasPendingReference(false);
+        }
+
+        setIsProcessingPendingPayment(false);
+        setNotice({
+          type: "error",
+          text: forceSingleCheck
+            ? "Payment was not completed. Please try again."
+            : "We couldn't confirm this payment yet. Tap Confirm payment.",
+        });
         return;
       }
 
       if (
-        errorCode === "PAY_PRO_VERIFY_NOT_FOUND" ||
         errorCode === "PAY_PRO_VERIFY_REFERENCE_INVALID" ||
         errorCode === "PAY_PRO_VERIFY_PURPOSE_MISMATCH" ||
-        errorCode === "PAY_PRO_VERIFY_NOT_SUCCESSFUL"
+        errorCode === "PAY_PRO_VERIFY_NOT_SUCCESSFUL" ||
+        errorCode === "PAY_PRO_VERIFY_AMOUNT_INCOMPLETE" ||
+        errorCode === "PAY_PRO_VERIFY_AMOUNT_MISMATCH" ||
+        errorCode === "PAY_PRO_VERIFY_CURRENCY_INVALID"
       ) {
         await clearPendingProReference();
+        setHasPendingReference(false);
       }
+
+      setIsProcessingPendingPayment(false);
 
       setNotice({
         type: "error",
-        text: verifyResult.error,
+        text: mapProPaymentErrorMessage(errorCode, verifyResult.error),
       });
     },
     [handleSuccessfulVerification, session.authToken],
   );
+
+  useEffect(() => {
+    void refreshPendingReferenceState();
+  }, [refreshPendingReferenceState]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      const wasBackgrounded =
+        appStateRef.current === "inactive" ||
+        appStateRef.current === "background";
+
+      appStateRef.current = nextState;
+
+      if (!wasBackgrounded || nextState !== "active") {
+        return;
+      }
+
+      if (!session.authToken || isVerifyingPendingRef.current) {
+        return;
+      }
+
+      void (async () => {
+        const pendingReference = await refreshPendingReferenceState();
+
+        if (!pendingReference) {
+          return;
+        }
+
+        isVerifyingPendingRef.current = true;
+
+        try {
+          await verifyPendingReference(pendingReference.reference, {
+            startedAt: pendingReference.createdAt,
+            suppressPendingNotice: true,
+          });
+        } finally {
+          isVerifyingPendingRef.current = false;
+        }
+      })();
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [refreshPendingReferenceState, session.authToken, verifyPendingReference]);
 
   useFocusEffect(
     useCallback(() => {
@@ -158,7 +369,7 @@ export default function UpgradeScreen() {
           return;
         }
 
-        const pendingReference = await loadPendingProReference();
+        const pendingReference = await refreshPendingReferenceState();
 
         if (!pendingReference || cancelled) {
           return;
@@ -167,7 +378,8 @@ export default function UpgradeScreen() {
         isVerifyingPendingRef.current = true;
 
         try {
-          await verifyPendingReference(pendingReference, {
+          await verifyPendingReference(pendingReference.reference, {
+            startedAt: pendingReference.createdAt,
             suppressPendingNotice: true,
           });
         } finally {
@@ -179,8 +391,18 @@ export default function UpgradeScreen() {
 
       return () => {
         cancelled = true;
+        if (verifyPollTimeoutRef.current) {
+          clearTimeout(verifyPollTimeoutRef.current);
+          verifyPollTimeoutRef.current = null;
+        }
       };
-    }, [router, session.authToken, session.isPro, verifyPendingReference]),
+    }, [
+      refreshPendingReferenceState,
+      router,
+      session.authToken,
+      session.isPro,
+      verifyPendingReference,
+    ]),
   );
 
   if (!hydrated) {
@@ -314,7 +536,7 @@ export default function UpgradeScreen() {
                   <>
                     <TouchableOpacity
                       activeOpacity={0.85}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || isProcessingPendingPayment}
                       onPress={async () => {
                         setIsSubmitting(true);
                         setNotice(null);
@@ -328,9 +550,37 @@ export default function UpgradeScreen() {
                           return;
                         }
 
+                        const existingPendingReference =
+                          await loadPendingProReference();
+
+                        if (existingPendingReference) {
+                          setNotice({
+                            type: "error",
+                            text: "Checking your previous payment...",
+                          });
+                          await verifyPendingReference(
+                            existingPendingReference.reference,
+                            {
+                              startedAt: existingPendingReference.createdAt,
+                            },
+                          );
+                          setIsSubmitting(false);
+                          return;
+                        }
+
+                        const callbackUrl = Linking.createURL(
+                          "/account/upgrade",
+                          {
+                            queryParams: { payment_flow: "pro" },
+                          },
+                        );
+
                         const initResult =
                           await initializeProSubscriptionWithBackend(
                             session.authToken,
+                            {
+                              callbackUrl,
+                            },
                           );
 
                         if (!initResult.ok) {
@@ -357,29 +607,75 @@ export default function UpgradeScreen() {
                         }
 
                         await savePendingProReference(initResult.reference);
+                        setHasPendingReference(true);
 
                         const browserResult = await WebBrowser.openBrowserAsync(
                           initResult.authorizationUrl,
                         );
 
                         if (browserResult.type === "cancel") {
-                          setIsSubmitting(false);
                           setNotice({
                             type: "error",
-                            text: "Checkout was cancelled.",
+                            text: "We couldn't confirm this payment yet. Tap Confirm payment.",
                           });
-                          return;
                         }
 
-                        await verifyPendingReference(initResult.reference);
+                        await verifyPendingReference(initResult.reference, {
+                          startedAt: Date.now(),
+                        });
                         setIsSubmitting(false);
                       }}
                       style={styles.accentCta}
                     >
                       <Text style={styles.accentCtaText}>
-                        {isSubmitting ? "Activating Pro..." : "Unlock Chat"}
+                        {isSubmitting || isProcessingPendingPayment
+                          ? "Checking payment..."
+                          : "Unlock Chat"}
                       </Text>
                     </TouchableOpacity>
+
+                    {hasPendingReference ? (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        disabled={isSubmitting}
+                        onPress={async () => {
+                          if (!session.authToken) {
+                            setNotice({
+                              type: "error",
+                              text: "Log in again to confirm payment.",
+                            });
+                            return;
+                          }
+
+                          setIsSubmitting(true);
+                          const pendingReference =
+                            await refreshPendingReferenceState();
+
+                          if (!pendingReference) {
+                            setIsSubmitting(false);
+                            setNotice({
+                              type: "error",
+                              text: "No pending payment was found.",
+                            });
+                            return;
+                          }
+
+                          await verifyPendingReference(
+                            pendingReference.reference,
+                            {
+                              forceSingleCheck: true,
+                              startedAt: pendingReference.createdAt,
+                            },
+                          );
+                          setIsSubmitting(false);
+                        }}
+                        style={styles.secondaryCta}
+                      >
+                        <Text style={styles.secondaryCtaText}>
+                          Confirm payment
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
 
                     <TouchableOpacity
                       activeOpacity={0.85}

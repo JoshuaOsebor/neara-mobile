@@ -7,21 +7,28 @@ function buildPaymentError(code, message) {
 }
 
 async function initializeSubscriptionCheckout({
+  amountKobo,
+  callbackUrl,
+  currency,
   email,
+  initErrorCode = "PAY_PRO_INIT_CANNOT_START",
   name,
+  planCode,
+  planLabel = "pro_monthly",
   reference,
+  temporaryErrorCode = "PAY_PRO_INIT_TEMPORARY_ISSUE",
   metadata,
 }) {
   if (payment.provider !== "paystack") {
     throw buildPaymentError(
-      "PAY_PRO_INIT_CANNOT_START",
+      initErrorCode,
       `Unsupported payment provider configured: ${payment.provider}. Expected 'paystack'.`,
     );
   }
 
   if (!payment.paystackSecretKey) {
     throw buildPaymentError(
-      "PAY_PRO_INIT_CANNOT_START",
+      initErrorCode,
       "PAYSTACK_SECRET_KEY is not configured",
     );
   }
@@ -36,10 +43,12 @@ async function initializeSubscriptionCheckout({
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        amount: payment.amountKobo,
-        callback_url: payment.successUrl,
+        amount: Number.isFinite(Number(amountKobo))
+          ? Number(amountKobo)
+          : payment.amountKobo,
+        callback_url: callbackUrl || payment.successUrl,
         channels: ["card", "bank", "ussd", "bank_transfer"],
-        currency: payment.currency,
+        currency: currency || payment.currency,
         email,
         metadata: {
           ...metadata,
@@ -47,7 +56,7 @@ async function initializeSubscriptionCheckout({
             {
               display_name: "Neara Plan",
               variable_name: "neara_plan",
-              value: "pro_monthly",
+              value: planLabel,
             },
             {
               display_name: "Customer Name",
@@ -56,13 +65,13 @@ async function initializeSubscriptionCheckout({
             },
           ],
         },
-        plan: payment.paystackPlanCode || undefined,
+        plan: planCode || payment.paystackPlanCode || undefined,
         reference,
       }),
     });
   } catch {
     throw buildPaymentError(
-      "PAY_PRO_INIT_TEMPORARY_ISSUE",
+      temporaryErrorCode,
       "Payment provider is temporarily unavailable",
     );
   }
@@ -71,7 +80,7 @@ async function initializeSubscriptionCheckout({
 
   if (!response.ok || !payload?.status || !payload?.data?.authorization_url) {
     throw buildPaymentError(
-      "PAY_PRO_INIT_CANNOT_START",
+      initErrorCode,
       payload?.message || "Could not initialize Paystack checkout",
     );
   }
@@ -84,17 +93,28 @@ async function initializeSubscriptionCheckout({
   };
 }
 
-async function verifySubscriptionPayment(reference) {
+async function verifySubscriptionPayment(
+  reference,
+  options = {
+    temporaryErrorCode: "PAY_PRO_VERIFY_TEMPORARY_ISSUE",
+    unavailableErrorCode: "PAY_PRO_VERIFY_UNAVAILABLE",
+  },
+) {
+  const temporaryErrorCode =
+    options?.temporaryErrorCode || "PAY_PRO_VERIFY_TEMPORARY_ISSUE";
+  const unavailableErrorCode =
+    options?.unavailableErrorCode || "PAY_PRO_VERIFY_UNAVAILABLE";
+
   if (payment.provider !== "paystack") {
     throw buildPaymentError(
-      "PAY_PRO_VERIFY_UNAVAILABLE",
+      unavailableErrorCode,
       `Unsupported payment provider configured: ${payment.provider}. Expected 'paystack'.`,
     );
   }
 
   if (!payment.paystackSecretKey) {
     throw buildPaymentError(
-      "PAY_PRO_VERIFY_UNAVAILABLE",
+      unavailableErrorCode,
       "PAYSTACK_SECRET_KEY is not configured",
     );
   }
@@ -112,7 +132,7 @@ async function verifySubscriptionPayment(reference) {
     );
   } catch {
     throw buildPaymentError(
-      "PAY_PRO_VERIFY_TEMPORARY_ISSUE",
+      temporaryErrorCode,
       "Payment provider is temporarily unavailable",
     );
   }
@@ -121,7 +141,7 @@ async function verifySubscriptionPayment(reference) {
 
   if (!response.ok || !payload?.status || !payload?.data) {
     throw buildPaymentError(
-      "PAY_PRO_VERIFY_TEMPORARY_ISSUE",
+      temporaryErrorCode,
       payload?.message || "Could not verify Paystack payment",
     );
   }
@@ -129,20 +149,53 @@ async function verifySubscriptionPayment(reference) {
   const providerStatus = String(payload.data.status || "")
     .trim()
     .toLowerCase();
+  const verifiedAmountKobo = Number(
+    payload.data.amount_kobo !== undefined
+      ? payload.data.amount_kobo
+      : payload.data.amount,
+  );
 
   if (providerStatus !== "success") {
-    const pendingStatuses = new Set(["ongoing", "pending", "processing", "queued"]);
+    const pendingStatuses = new Set([
+      "ongoing",
+      "pending",
+      "processing",
+      "queued",
+      "initiated",
+      "in_progress",
+      "inprogress",
+    ]);
+    const failedStatuses = new Set([
+      "abandoned",
+      "cancelled",
+      "canceled",
+      "declined",
+      "failed",
+      "reversed",
+    ]);
 
     return {
+      amount_kobo: verifiedAmountKobo,
+      currency: String(payload.data.currency || "")
+        .trim()
+        .toUpperCase(),
       paid_at: null,
       provider: "paystack",
       provider_reference: payload.data.reference || reference,
       raw: payload.data,
-      status: pendingStatuses.has(providerStatus) ? "pending" : "failed",
+      status: failedStatuses.has(providerStatus)
+        ? "failed"
+        : pendingStatuses.has(providerStatus)
+          ? "pending"
+          : "pending",
     };
   }
 
   return {
+    amount_kobo: verifiedAmountKobo,
+    currency: String(payload.data.currency || "")
+      .trim()
+      .toUpperCase(),
     paid_at: payload.data.paid_at || new Date().toISOString(),
     provider: "paystack",
     provider_reference: payload.data.reference || reference,
