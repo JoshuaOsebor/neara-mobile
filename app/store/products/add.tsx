@@ -26,10 +26,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppImage } from "@/components/ui/app-image";
 import { theme } from "@/constants/theme";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
+import { requestMobileApiFormData, toFriendlyNetworkError } from "@/services/api";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import { useMobileSession } from "@/services/mobile-session";
 import {
   createProductWithBackend,
+  fetchStoreProducts,
   updateProductWithBackend,
 } from "@/services/product-api";
 import {
@@ -61,9 +64,11 @@ type LastAddedProduct = {
   tags: string[];
   customTags: string;
   description: string;
-  imageUrl: string;
+  imageUrls: string[];
   variants: VariantDraft[];
 };
+
+const MAX_PRODUCT_IMAGE_COUNT = 5;
 
 function createVariantId() {
   return `variant-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -83,6 +88,84 @@ function buildSelectedImageValue(asset: ImagePicker.ImagePickerAsset) {
   }
 
   return asset.uri;
+}
+
+function normalizeProductImageList(images: unknown[], fallbackImage = "") {
+  const normalized = images
+    .map((image) => {
+      if (typeof image === "string") {
+        return image.trim();
+      }
+
+      if (image && typeof image === "object") {
+        return String((image as { image_url?: string }).image_url || "").trim();
+      }
+
+      return "";
+    })
+    .filter(Boolean);
+
+  if (normalized.length > 0) {
+    return normalized.slice(0, MAX_PRODUCT_IMAGE_COUNT);
+  }
+
+  const fallback = fallbackImage.trim();
+
+  return fallback ? [fallback] : [];
+}
+
+function isHttpImageUrl(value: string) {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+async function uploadProductImage(imageValue: string) {
+  const trimmedImage = imageValue.trim();
+
+  if (!trimmedImage || isHttpImageUrl(trimmedImage)) {
+    return {
+      public_id: null,
+      secure_url: trimmedImage || null,
+    };
+  }
+
+  const formData = new FormData();
+  const isDataUrl = trimmedImage.startsWith("data:image/");
+
+  if (isDataUrl) {
+    const mimeTypeMatch = trimmedImage.match(
+      /^data:(image\/[\w.+-]+);base64,/i,
+    );
+    const mimeType = mimeTypeMatch?.[1] || "image/jpeg";
+    const extension = mimeType.split("/")[1] || "jpg";
+    const blob = await fetch(trimmedImage).then((response) => response.blob());
+    formData.append("image", blob, `product-image.${extension}`);
+  } else {
+    formData.append("image", {
+      uri: trimmedImage,
+      name: "product-image.jpg",
+      type: "image/jpeg",
+    } as never);
+  }
+
+  const uploadResult = await requestMobileApiFormData<{
+    message?: string;
+    public_id?: string;
+    secure_url?: string;
+  }>("/api/upload/test", {
+    body: formData,
+    method: "POST",
+  });
+
+  if (!uploadResult.ok || !uploadResult.data?.secure_url) {
+    throw new Error(
+      uploadResult.ok ? "Image upload failed." : uploadResult.error,
+    );
+  }
+
+  return {
+    public_id: uploadResult.data.public_id || null,
+    secure_url: uploadResult.data.secure_url,
+  };
 }
 
 function VariantRows({
@@ -225,21 +308,26 @@ export default function AddStoreProductScreen() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [customTags, setCustomTags] = useState("");
   const [description, setDescription] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
+  const [productImages, setProductImages] = useState<string[]>([]);
   const [variants, setVariants] = useState<VariantDraft[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
   const [submitMode, setSubmitMode] = useState<SaveMode | null>(null);
   const [isLoadingProduct, setIsLoadingProduct] = useState(isEditing);
   const [isPickingImage, setIsPickingImage] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [backgroundUploadCount, setBackgroundUploadCount] = useState(0);
   const [lastAddedProduct, setLastAddedProduct] =
     useState<LastAddedProduct | null>(null);
+  const submitProgress = useProgressiveLoadingCopy({
+    active: isSubmitting,
+  });
 
   const selectedStore = useMemo(
     () => storeOptions.find((store) => store.id === selectedStoreId) ?? null,
     [selectedStoreId, storeOptions],
   );
 
-  const isSubmitting = submitMode !== null;
+  const isSubmitting = submitMode !== null || isUploadingImage;
   const canDuplicate = Boolean(lastAddedProduct) && !isEditing;
 
   useEffect(() => {
@@ -287,7 +375,36 @@ export default function AddStoreProductScreen() {
         return;
       }
 
-      hydrateFormFromProduct(matchedProduct, preferredStoreId);
+      let normalizedImages: string[] = normalizeProductImageList(
+        [],
+        matchedProduct.image || "",
+      );
+
+      const shouldRefreshProductImages = normalizedImages.length <= 1;
+
+      if (shouldRefreshProductImages) {
+        const backendProductsResult = await fetchStoreProducts(preferredStoreId, {
+          forceRefresh: true,
+        });
+
+        if (!cancelled && backendProductsResult.ok) {
+          const backendProduct = backendProductsResult.products.find(
+            (product) =>
+              String(product.product_id ?? product.id ?? "") === editingProductId,
+          ) as { images?: unknown[] } | undefined;
+
+          normalizedImages = normalizeProductImageList(
+            Array.isArray(backendProduct?.images) ? backendProduct.images : [],
+            matchedProduct.image || "",
+          );
+        }
+      }
+
+      hydrateFormFromProduct(
+        matchedProduct,
+        preferredStoreId,
+        normalizedImages,
+      );
       setIsLoadingProduct(false);
     }
 
@@ -305,6 +422,7 @@ export default function AddStoreProductScreen() {
   function hydrateFormFromProduct(
     product: StoreProductRecord,
     storeId: string,
+    incomingImages: string[] = [],
   ) {
     const variantDrafts = product.variants.map((variant) => ({
       id: createVariantId(),
@@ -351,7 +469,9 @@ export default function AddStoreProductScreen() {
     setSelectedTags(knownTags);
     setCustomTags(unknownTags.join(", "));
     setDescription(product.description || "");
-    setImageUrl(product.image || "");
+    setProductImages(
+      normalizeProductImageList(incomingImages, product.image || ""),
+    );
     setVariants(defaultVariant ? [] : variantDrafts);
   }
 
@@ -396,7 +516,7 @@ export default function AddStoreProductScreen() {
     setSelectedTags(lastAddedProduct.tags);
     setCustomTags(lastAddedProduct.customTags);
     setDescription(lastAddedProduct.description);
-    setImageUrl(lastAddedProduct.imageUrl);
+    setProductImages(lastAddedProduct.imageUrls);
     setVariants(cloneVariants(lastAddedProduct.variants));
     setNotice(null);
   };
@@ -422,6 +542,14 @@ export default function AddStoreProductScreen() {
   };
 
   const handlePickProductImage = async (mode: "camera" | "library") => {
+    if (productImages.length >= MAX_PRODUCT_IMAGE_COUNT) {
+      setNotice({
+        type: "error",
+        message: `Add up to ${MAX_PRODUCT_IMAGE_COUNT} images per product.`,
+      });
+      return;
+    }
+
     setIsPickingImage(true);
     setNotice(null);
 
@@ -447,14 +575,12 @@ export default function AddStoreProductScreen() {
           ? await ImagePicker.launchCameraAsync({
               allowsEditing: true,
               aspect: [4, 3],
-              base64: true,
               mediaTypes: ["images"],
               quality: 0.7,
             })
           : await ImagePicker.launchImageLibraryAsync({
               allowsEditing: true,
               aspect: [4, 3],
-              base64: true,
               mediaTypes: ["images"],
               quality: 0.7,
             });
@@ -464,7 +590,36 @@ export default function AddStoreProductScreen() {
         return;
       }
 
-      setImageUrl(buildSelectedImageValue(result.assets[0]));
+      const nextImage = buildSelectedImageValue(result.assets[0]);
+      setProductImages((current) =>
+        [...current, nextImage].slice(0, MAX_PRODUCT_IMAGE_COUNT),
+      );
+
+      if (!isHttpImageUrl(nextImage)) {
+        setBackgroundUploadCount((current) => current + 1);
+
+        void (async () => {
+          try {
+            const uploadResponse = await uploadProductImage(nextImage);
+
+            if (!uploadResponse.secure_url) {
+              return;
+            }
+
+            setProductImages((current) =>
+              current.map((image) =>
+                image === nextImage
+                  ? uploadResponse.secure_url || image
+                  : image,
+              ),
+            );
+          } catch {
+            // Keep local image for submit-time upload fallback.
+          } finally {
+            setBackgroundUploadCount((current) => Math.max(0, current - 1));
+          }
+        })();
+      }
     } catch {
       Alert.alert(
         "Image unavailable",
@@ -475,7 +630,17 @@ export default function AddStoreProductScreen() {
     }
   };
 
+  const handleRemoveProductImage = (imageIndex: number) => {
+    setProductImages((current) =>
+      current.filter((_, index) => index !== imageIndex),
+    );
+  };
+
   const handleSubmit = async (mode: SaveMode) => {
+    if (isSubmitting || isLoadingProduct) {
+      return;
+    }
+
     if (!selectedStoreId) {
       setNotice({
         type: "error",
@@ -532,6 +697,88 @@ export default function AddStoreProductScreen() {
     setSubmitMode(mode);
     setNotice(null);
 
+    const normalizedImageInputs = productImages
+      .map((image) => image.trim())
+      .filter(Boolean)
+      .slice(0, MAX_PRODUCT_IMAGE_COUNT);
+    let imageUploadCompleted = normalizedImageInputs.length === 0;
+
+    if (__DEV__) {
+      console.log("[product-save] selectedStoreId:", selectedStoreId);
+      console.log("[product-save] isEditing:", isEditing);
+      console.log("[product-save] image count:", normalizedImageInputs.length);
+    }
+
+    let uploadedImages: {
+      image_url: string;
+      public_id: string | null;
+      sort_order: number;
+    }[] = [];
+
+    if (normalizedImageInputs.length > 0) {
+      setIsUploadingImage(true);
+
+      try {
+        const nextImages = await Promise.all(
+          normalizedImageInputs.map(async (imageValue, imageIndex) => {
+            if (isHttpImageUrl(imageValue)) {
+              return {
+                image_url: imageValue,
+                public_id: null,
+                sort_order: imageIndex,
+              };
+            }
+
+            const uploadResponse = await uploadProductImage(imageValue);
+
+            if (!uploadResponse.secure_url) {
+              throw new Error("Image upload failed.");
+            }
+
+            return {
+              image_url: uploadResponse.secure_url,
+              public_id: uploadResponse.public_id,
+              sort_order: imageIndex,
+            };
+          }),
+        );
+
+        uploadedImages = nextImages.sort(
+          (left, right) => left.sort_order - right.sort_order,
+        );
+        imageUploadCompleted = true;
+      } catch (uploadError) {
+        if (__DEV__) {
+          console.log(
+            "[product-save] image upload completed:",
+            imageUploadCompleted,
+          );
+        }
+
+        setNotice({
+          type: "error",
+          message:
+            uploadError instanceof Error && uploadError.message
+              ? uploadError.message
+              : "We couldn't upload the product images right now.",
+        });
+        setIsUploadingImage(false);
+        setSubmitMode(null);
+        return;
+      } finally {
+        setIsUploadingImage(false);
+      }
+    }
+
+    if (__DEV__) {
+      console.log(
+        "[product-save] image upload completed:",
+        imageUploadCompleted,
+      );
+    }
+
+    const uploadedImageUrl = uploadedImages[0]?.image_url || undefined;
+
     const normalizedVariants = variants
       .map((variant) => ({
         price: Number(variant.price),
@@ -549,7 +796,8 @@ export default function AddStoreProductScreen() {
     const payload = {
       category: normalizedMainCategory || undefined,
       description: description.trim() || undefined,
-      image_url: imageUrl.trim() || undefined,
+      image_url: uploadedImageUrl,
+      images: uploadedImages,
       price: price.trim() ? Number(price) : undefined,
       product_name: productName.trim(),
       tags: normalizedTags,
@@ -558,87 +806,99 @@ export default function AddStoreProductScreen() {
         : {}),
     };
 
-    const result = isEditing
-      ? await updateProductWithBackend(
-          session.authToken,
-          editingProductId,
-          payload,
-        )
-      : await createProductWithBackend(session.authToken, {
-          ...payload,
-          store_id: Number(selectedStoreId),
-        });
+    try {
+      const result = isEditing
+        ? await updateProductWithBackend(
+            session.authToken,
+            editingProductId,
+            payload,
+          )
+        : await createProductWithBackend(session.authToken, {
+            ...payload,
+            store_id: Number(selectedStoreId),
+          });
 
-    if (!result.ok) {
-      setNotice({
-        type: "error",
-        message: result.error,
-      });
-      setSubmitMode(null);
-      return;
-    }
-
-    const resultProductId = String(
-      result.product.product_id ?? result.product.id ?? "",
-    );
-    const snapshot: LastAddedProduct = {
-      customMainCategory,
-      customTags,
-      description,
-      imageUrl,
-      mainCategory: selectedMainCategory,
-      price,
-      productId: resultProductId || undefined,
-      productName,
-      storeId: selectedStoreId,
-      tags: selectedTags,
-      variants: cloneVariants(variants),
-    };
-
-    setLastAddedProduct(snapshot);
-
-    if (isEditing) {
-      showFlashFeedback(result.message || "Product updated.");
-      setNotice({
-        type: "success",
-        message: result.message || "Your product is updated.",
-      });
-      setSubmitMode(null);
-      router.push(`/store/${selectedStoreId}`);
-      return;
-    }
-
-    if (mode === "start-new") {
-      showFlashFeedback(result.message || "Product created.");
-      setProductName("");
-      setPrice("");
-      setSelectedMainCategory("");
-      setCustomMainCategory("");
-      setSelectedTags([]);
-      setCustomTags("");
-      setDescription("");
-      setImageUrl("");
-      setVariants([]);
-      setNotice({
-        type: "success",
-        message: result.message || "Saved. You can add the next one now.",
-      });
-    } else {
-      showFlashFeedback(result.message || "Product created.");
-      setNotice({
-        type: "success",
-        message: result.message || "Saved. You can keep editing from here.",
-      });
-      if (resultProductId) {
-        router.replace(
-          `/store/products/add?store=${selectedStoreId}&product=${resultProductId}`,
+      if (__DEV__) {
+        console.log("[product-save] result.ok:", result.ok);
+        console.log(
+          "[product-save] result.error:",
+          result.ok ? undefined : result.error,
         );
-        setSubmitMode(null);
+      }
+
+      if (!result.ok) {
+        setNotice({
+          type: "error",
+          message: result.error,
+        });
         return;
       }
-    }
 
-    setSubmitMode(null);
+      const resultProductId = String(
+        result.product.product_id ?? result.product.id ?? "",
+      );
+      const snapshot: LastAddedProduct = {
+        customMainCategory,
+        customTags,
+        description,
+        imageUrls: uploadedImages.map((image) => image.image_url),
+        mainCategory: selectedMainCategory,
+        price,
+        productId: resultProductId || undefined,
+        productName,
+        storeId: selectedStoreId,
+        tags: selectedTags,
+        variants: cloneVariants(variants),
+      };
+
+      setLastAddedProduct(snapshot);
+
+      if (isEditing) {
+        showFlashFeedback(result.message || "Product updated.");
+        setNotice({
+          type: "success",
+          message: result.message || "Your product is updated.",
+        });
+        router.push(`/store/${selectedStoreId}`);
+        return;
+      }
+
+      if (mode === "start-new") {
+        showFlashFeedback(result.message || "Product created.");
+        setProductName("");
+        setPrice("");
+        setSelectedMainCategory("");
+        setCustomMainCategory("");
+        setSelectedTags([]);
+        setCustomTags("");
+        setDescription("");
+        setProductImages([]);
+        setVariants([]);
+        setNotice({
+          type: "success",
+          message: result.message || "Saved. You can add the next one now.",
+        });
+      } else {
+        showFlashFeedback(result.message || "Product created.");
+        setNotice({
+          type: "success",
+          message: result.message || "Saved. You can keep editing from here.",
+        });
+        if (resultProductId) {
+          router.replace(
+            `/store/products/add?store=${selectedStoreId}&product=${resultProductId}`,
+          );
+          return;
+        }
+      }
+    } catch (error) {
+      setNotice({
+        type: "error",
+        message: toFriendlyNetworkError(error),
+      });
+    } finally {
+      setSubmitMode(null);
+    }
   };
 
   return (
@@ -939,29 +1199,31 @@ export default function AddStoreProductScreen() {
                 <View style={styles.imagePanel}>
                   <View style={styles.imageHeader}>
                     <View>
-                      <Text style={styles.imageTitle}>Product image</Text>
+                      <Text style={styles.imageTitle}>Product images</Text>
                       <Text style={styles.imageSubtitle}>
-                        Optional. Helps the product stand out.
+                        Optional. Add up to {MAX_PRODUCT_IMAGE_COUNT} images.
                       </Text>
                     </View>
-                    {imageUrl ? (
+                    {productImages.length > 0 ? (
                       <TouchableOpacity
                         activeOpacity={0.85}
                         disabled={isSubmitting || isLoadingProduct}
-                        onPress={() => setImageUrl("")}
+                        onPress={() => setProductImages([])}
                         style={styles.removeImageButton}
                       >
-                        <Text style={styles.removeImageButtonText}>Remove</Text>
+                        <Text style={styles.removeImageButtonText}>
+                          Clear all
+                        </Text>
                       </TouchableOpacity>
                     ) : null}
                   </View>
 
                   <View style={styles.imagePreview}>
-                    {imageUrl ? (
+                    {productImages[0] ? (
                       <AppImage
                         contentFit="cover"
                         style={styles.previewImage}
-                        uri={imageUrl}
+                        uri={productImages[0]}
                       />
                     ) : (
                       <Text style={styles.imageEmptyText}>
@@ -970,11 +1232,50 @@ export default function AddStoreProductScreen() {
                     )}
                   </View>
 
+                  {productImages.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      contentContainerStyle={styles.productImageRow}
+                      showsHorizontalScrollIndicator={false}
+                    >
+                      {productImages.map((image, index) => (
+                        <View
+                          key={`${image}-${index}`}
+                          style={styles.productImageCard}
+                        >
+                          <AppImage
+                            contentFit="cover"
+                            style={styles.productImageThumb}
+                            uri={image}
+                          />
+                          <View style={styles.productImageMetaRow}>
+                            <Text style={styles.productImageMetaText}>
+                              {index === 0 ? "Primary" : `Image ${index + 1}`}
+                            </Text>
+                            <TouchableOpacity
+                              activeOpacity={0.85}
+                              disabled={isSubmitting || isLoadingProduct}
+                              onPress={() => handleRemoveProductImage(index)}
+                              style={styles.productImageRemoveButton}
+                            >
+                              <Text style={styles.productImageRemoveButtonText}>
+                                Remove
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  ) : null}
+
                   <View style={styles.imageActionRow}>
                     <TouchableOpacity
                       activeOpacity={0.85}
                       disabled={
-                        isSubmitting || isLoadingProduct || isPickingImage
+                        isSubmitting ||
+                        isLoadingProduct ||
+                        isPickingImage ||
+                        productImages.length >= MAX_PRODUCT_IMAGE_COUNT
                       }
                       onPress={() => void handlePickProductImage("camera")}
                       style={styles.primaryImageButton}
@@ -987,16 +1288,28 @@ export default function AddStoreProductScreen() {
                     <TouchableOpacity
                       activeOpacity={0.85}
                       disabled={
-                        isSubmitting || isLoadingProduct || isPickingImage
+                        isSubmitting ||
+                        isLoadingProduct ||
+                        isPickingImage ||
+                        productImages.length >= MAX_PRODUCT_IMAGE_COUNT
                       }
                       onPress={() => void handlePickProductImage("library")}
                       style={styles.secondaryImageButton}
                     >
                       <Text style={styles.secondaryImageButtonText}>
-                        Choose from Gallery
+                        {productImages.length >= MAX_PRODUCT_IMAGE_COUNT
+                          ? `Maximum ${MAX_PRODUCT_IMAGE_COUNT} reached`
+                          : "Choose from Gallery"}
                       </Text>
                     </TouchableOpacity>
                   </View>
+
+                  {backgroundUploadCount > 0 ? (
+                    <Text style={styles.imageUploadHint}>
+                      Uploading {backgroundUploadCount} image
+                      {backgroundUploadCount > 1 ? "s" : ""} in background...
+                    </Text>
+                  ) : null}
                 </View>
 
                 <VariantRows
@@ -1010,13 +1323,17 @@ export default function AddStoreProductScreen() {
                 <View style={styles.submitRow}>
                   <Button
                     label={
-                      submitMode === "edit-next" || submitMode === "update"
-                        ? isEditing
-                          ? "Saving Changes…"
-                          : "Saving..."
-                        : isEditing
-                          ? "Save Changes"
-                          : "Add & Edit Next"
+                      isUploadingImage
+                        ? submitProgress.elapsedMs >= 18000
+                          ? "Still uploading... network is slow."
+                          : "Uploading images..."
+                        : submitMode === "edit-next" || submitMode === "update"
+                          ? submitProgress.elapsedMs >= 18000
+                            ? "Still saving... network is slow."
+                            : "Saving product..."
+                          : isEditing
+                            ? "Save Changes"
+                            : "Add & Edit Next"
                     }
                     onPress={() =>
                       handleSubmit(isEditing ? "update" : "edit-next")
@@ -1029,7 +1346,9 @@ export default function AddStoreProductScreen() {
                     <Button
                       label={
                         submitMode === "start-new"
-                          ? "Saving..."
+                          ? submitProgress.elapsedMs >= 18000
+                            ? "Still saving... network is slow."
+                            : "Saving product..."
                           : "Add & Start New"
                       }
                       onPress={() => handleSubmit("start-new")}
@@ -1039,6 +1358,12 @@ export default function AddStoreProductScreen() {
                     />
                   ) : null}
                 </View>
+
+                {isSubmitting && submitProgress.message ? (
+                  <View style={styles.noticeCard}>
+                    <Text style={styles.noticeText}>{submitProgress.message}</Text>
+                  </View>
+                ) : null}
               </View>
             </View>
           </View>
@@ -1383,6 +1708,45 @@ const styles = StyleSheet.create({
   imageActionRow: {
     gap: 10,
   },
+  productImageRow: {
+    gap: 10,
+  },
+  productImageCard: {
+    width: 132,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: theme.colors.surfaceOverlay,
+    overflow: "hidden",
+  },
+  productImageThumb: {
+    width: "100%",
+    height: 98,
+  },
+  productImageMetaRow: {
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  productImageMetaText: {
+    color: theme.colors.subduedText,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  productImageRemoveButton: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.button.secondaryBackground,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    alignSelf: "flex-start",
+  },
+  productImageRemoveButtonText: {
+    color: theme.colors.subduedText,
+    fontSize: 10,
+    fontWeight: "700",
+  },
   primaryImageButton: {
     borderRadius: 18,
     backgroundColor: theme.colors.accent,
@@ -1406,6 +1770,13 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: 14,
     fontWeight: "700",
+  },
+  imageUploadHint: {
+    color: theme.colors.subduedText,
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: 8,
+    textAlign: "center",
   },
   variantPanel: {
     borderRadius: 20,

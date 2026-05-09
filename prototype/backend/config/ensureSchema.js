@@ -43,7 +43,8 @@ async function ensureSchema() {
         image_url TEXT,
         header_images JSONB NOT NULL DEFAULT '[]'::jsonb,
         description TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     `);
 
@@ -71,6 +72,17 @@ async function ensureSchema() {
         stock_quantity INT NOT NULL DEFAULT 0,
         in_stock BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS product_images (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        image_url TEXT NOT NULL,
+        public_id TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
 
@@ -207,7 +219,8 @@ async function ensureSchema() {
         ADD COLUMN IF NOT EXISTS image_url TEXT,
         ADD COLUMN IF NOT EXISTS header_images JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS description TEXT,
-        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
     `);
 
     await client.query(`
@@ -226,6 +239,13 @@ async function ensureSchema() {
         ADD COLUMN IF NOT EXISTS stock_quantity INT NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS in_stock BOOLEAN NOT NULL DEFAULT true,
         ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+    `);
+
+    await client.query(`
+      ALTER TABLE product_images
+        ADD COLUMN IF NOT EXISTS public_id TEXT,
+        ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
     `);
 
     await client.query(`
@@ -390,6 +410,12 @@ async function ensureSchema() {
     `);
 
     await client.query(`
+      UPDATE stores
+      SET updated_at = COALESCE(updated_at, created_at, NOW())
+      WHERE updated_at IS NULL;
+    `);
+
+    await client.query(`
       DELETE FROM saved_stores a
       USING saved_stores b
       WHERE a.id < b.id
@@ -410,12 +436,21 @@ async function ensureSchema() {
       CREATE INDEX IF NOT EXISTS stores_public_coordinates_idx
       ON stores (latitude, longitude)
       WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND is_suspended = FALSE;
+      CREATE INDEX IF NOT EXISTS stores_active_visibility_idx
+      ON stores (subscription_status, subscription_expires_at, id)
+      WHERE is_suspended = FALSE;
       CREATE UNIQUE INDEX IF NOT EXISTS stores_owner_unique_idx
       ON stores (owner_id)
       WHERE owner_id IS NOT NULL;
       DROP INDEX IF EXISTS products_store_id_idx;
       CREATE INDEX IF NOT EXISTS idx_products_store_id ON products (store_id);
+      CREATE INDEX IF NOT EXISTS products_store_id_id_desc_idx
+      ON products (store_id, id DESC);
       CREATE INDEX IF NOT EXISTS product_variants_product_id_idx ON product_variants (product_id);
+      CREATE INDEX IF NOT EXISTS product_variants_product_stock_sort_idx
+      ON product_variants (product_id, in_stock, price, id);
+      CREATE INDEX IF NOT EXISTS product_images_product_id_idx ON product_images (product_id);
+      CREATE INDEX IF NOT EXISTS product_images_product_id_sort_order_idx ON product_images (product_id, sort_order);
       CREATE INDEX IF NOT EXISTS stores_store_name_trgm_idx
       ON stores USING GIN (store_name gin_trgm_ops);
       CREATE INDEX IF NOT EXISTS stores_category_trgm_idx

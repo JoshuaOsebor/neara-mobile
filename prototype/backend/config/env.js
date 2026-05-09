@@ -106,7 +106,7 @@ module.exports = {
   },
   runtime: {
     diagnosticsIntervalMs: readInt("DIAGNOSTICS_INTERVAL_MS", 60000),
-    healthTimeoutMs: readInt("HEALTH_TIMEOUT_MS", 2000),
+    healthTimeoutMs: readInt("HEALTH_TIMEOUT_MS", 5000),
     isProduction,
     nodeEnv,
   },

@@ -76,6 +76,11 @@ export async function searchProducts(
   searchTerm: string,
   options?: {
     coordinates?: UserCoordinates | null;
+    filters?: {
+      availability?: "in_stock" | null;
+      category?: string | null;
+      distanceKm?: number | null;
+    };
     limit?: number;
     preview?: boolean;
   },
@@ -102,6 +107,23 @@ export async function searchProducts(
 
   if (typeof options?.limit === "number" && Number.isFinite(options.limit)) {
     query.set("limit", String(Math.max(1, Math.floor(options.limit))));
+  }
+
+  const normalizedCategory = String(options?.filters?.category || "").trim();
+  if (normalizedCategory) {
+    query.set("category", normalizedCategory);
+  }
+
+  if (
+    typeof options?.filters?.distanceKm === "number" &&
+    Number.isFinite(options.filters.distanceKm) &&
+    options.filters.distanceKm > 0
+  ) {
+    query.set("distance_km", String(options.filters.distanceKm));
+  }
+
+  if (options?.filters?.availability === "in_stock") {
+    query.set("availability", "in_stock");
   }
 
   appendCoordinates(query, options?.coordinates ?? getCachedUserLocation());

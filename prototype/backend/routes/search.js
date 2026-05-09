@@ -40,6 +40,40 @@ function parseSearchLimit(value, fallback) {
   return Math.min(parsed, 30);
 }
 
+function normalizeCategoryFilter(value) {
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function parseDistanceFilterKm(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  const parsed = Number.parseFloat(String(value));
+
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return null;
+  }
+
+  return Math.min(parsed, 50);
+}
+
+function normalizeAvailabilityFilter(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+
+  if (["1", "true", "in_stock", "available"].includes(normalized)) {
+    return "in_stock";
+  }
+
+  return null;
+}
+
 function computeDistanceKm(userLat, userLng, storeLat, storeLng) {
   if (
     !Number.isFinite(userLat) ||
@@ -69,10 +103,75 @@ function resolveRelevanceScore(row) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function sortResults(a, b) {
-  const relevanceDiff = resolveRelevanceScore(b) - resolveRelevanceScore(a);
-  if (relevanceDiff !== 0) {
-    return relevanceDiff;
+function resolveActivityBoost(row) {
+  const activityCandidate = row.product_updated_at || row.store_updated_at;
+  const timestamp = new Date(activityCandidate || "").getTime();
+
+  if (!Number.isFinite(timestamp)) {
+    return 0;
+  }
+
+  const ageHours = (Date.now() - timestamp) / (1000 * 60 * 60);
+
+  if (ageHours <= 24) {
+    return 24;
+  }
+
+  if (ageHours <= 72) {
+    return 16;
+  }
+
+  if (ageHours <= 7 * 24) {
+    return 10;
+  }
+
+  if (ageHours <= 30 * 24) {
+    return 4;
+  }
+
+  return 0;
+}
+
+function resolveDistanceBoost(distanceKm, hasCoords) {
+  if (!hasCoords || distanceKm == null) {
+    return 0;
+  }
+
+  if (distanceKm <= 1) {
+    return 64;
+  }
+
+  if (distanceKm <= 5) {
+    return 46;
+  }
+
+  if (distanceKm <= 10) {
+    return 28;
+  }
+
+  if (distanceKm <= 20) {
+    return 12;
+  }
+
+  return 0;
+}
+
+function sortResults(a, b, { hasCoords }) {
+  if (
+    hasCoords &&
+    a.match_source === "store" &&
+    b.match_source === "store" &&
+    a.distance_km != null &&
+    b.distance_km != null &&
+    a.distance_km !== b.distance_km
+  ) {
+    return a.distance_km - b.distance_km;
+  }
+
+  const scoreDiff =
+    Number(b.discovery_score || 0) - Number(a.discovery_score || 0);
+  if (scoreDiff !== 0) {
+    return scoreDiff;
   }
 
   if (
@@ -105,6 +204,40 @@ function sortResults(a, b) {
   return String(a.product_name || "").localeCompare(
     String(b.product_name || ""),
   );
+}
+
+function applyResultFilters(rows, filters = {}) {
+  const categoryFilter = normalizeCategoryFilter(filters.category);
+  const distanceFilterKm = parseDistanceFilterKm(filters.distanceKm);
+  const availabilityFilter = normalizeAvailabilityFilter(filters.availability);
+
+  return rows.filter((row) => {
+    if (distanceFilterKm != null) {
+      if (row.distance_km == null || row.distance_km > distanceFilterKm) {
+        return false;
+      }
+    }
+
+    if (categoryFilter) {
+      const normalizedCategory = String(row.category || "").toLowerCase();
+      if (!normalizedCategory.includes(categoryFilter)) {
+        return false;
+      }
+    }
+
+    if (availabilityFilter === "in_stock") {
+      const isStoreOnly = row.product_id == null;
+      if (isStoreOnly) {
+        return false;
+      }
+
+      if (row.in_stock !== true) {
+        return false;
+      }
+    }
+
+    return true;
+  });
 }
 
 function buildStoreRelevanceSql(storeAlias) {
@@ -146,7 +279,7 @@ function normalizeSearchImageUrl(productImageUrl, storeImageUrl, productId) {
   return primaryImage;
 }
 
-function buildSearchResults(rows, { hasCoords, userLat, userLng }) {
+function buildSearchResults(rows, { filters, hasCoords, userLat, userLng }) {
   const merged = rows.map((row) => {
     const distanceKm = hasCoords
       ? computeDistanceKm(
@@ -157,19 +290,28 @@ function buildSearchResults(rows, { hasCoords, userLat, userLng }) {
         )
       : null;
 
+    const relevanceScore = resolveRelevanceScore(row);
+    const distanceBoost = resolveDistanceBoost(distanceKm, hasCoords);
+    const activityBoost = resolveActivityBoost(row);
+    const matchPriorityBoost = Number(row.match_priority) === 2 ? 8 : 0;
+
     return {
       ...row,
       id: row.store_id,
       distance_km: distanceKm,
+      discovery_score:
+        relevanceScore + distanceBoost + activityBoost + matchPriorityBoost,
       distance:
         distanceKm != null ? `${Number(distanceKm).toFixed(2)} km away` : "",
     };
   });
 
+  const filtered = applyResultFilters(merged, filters);
+
   const deduped = [];
   const seenKeys = new Set();
 
-  for (const row of merged.sort(sortResults)) {
+  for (const row of filtered.sort((a, b) => sortResults(a, b, { hasCoords }))) {
     const resultKey = buildResultKey(row);
     if (seenKeys.has(resultKey)) {
       continue;
@@ -232,7 +374,18 @@ router.get("/", searchLimiter, async (req, res) => {
       );
     }
 
-    const { product, q, query, lat, lng, limit, preview } = req.query;
+    const {
+      availability,
+      category,
+      distance_km,
+      lat,
+      limit,
+      lng,
+      preview,
+      product,
+      q,
+      query,
+    } = req.query;
     logRouteHit(req, routeLabel, {
       product,
       q,
@@ -240,6 +393,9 @@ router.get("/", searchLimiter, async (req, res) => {
       lat,
       lng,
       limit,
+      category,
+      distance_km,
+      availability,
       preview,
     });
     const searchTerm = normalizeSearchInput(
@@ -255,6 +411,11 @@ router.get("/", searchLimiter, async (req, res) => {
     const resultLimit = parseSearchLimit(limit, isPreviewRequest ? 6 : 24);
     const likeTerm = `%${searchTerm}%`;
     const normalizedSearchTerm = searchTerm.toLowerCase();
+    const filters = {
+      availability,
+      category,
+      distanceKm: distance_km,
+    };
 
     const userLat = lat !== undefined ? Number.parseFloat(String(lat)) : NaN;
     const userLng = lng !== undefined ? Number.parseFloat(String(lng)) : NaN;
@@ -270,6 +431,11 @@ router.get("/", searchLimiter, async (req, res) => {
       preview: isPreviewRequest,
       result_limit: resultLimit,
       has_coords: hasCoords,
+      filters: {
+        availability: normalizeAvailabilityFilter(availability),
+        category: normalizeCategoryFilter(category),
+        distance_km: parseDistanceFilterKm(distance_km),
+      },
     });
 
     if (!searchTerm || searchTerm.length < 2) {
@@ -311,6 +477,8 @@ router.get("/", searchLimiter, async (req, res) => {
           stores.address,
           stores.latitude,
           stores.longitude,
+          COALESCE(stores.updated_at, stores.created_at) AS store_updated_at,
+          NULL::timestamptz AS product_updated_at,
           stores.image_url AS store_image_url,
           NULL::integer AS product_id,
           NULL::text AS product_name,
@@ -336,10 +504,12 @@ router.get("/", searchLimiter, async (req, res) => {
         SELECT
           stores.id AS store_id,
           stores.store_name,
-          stores.category,
+          COALESCE(products.category, stores.category) AS category,
           stores.address,
           stores.latitude,
           stores.longitude,
+          COALESCE(stores.updated_at, stores.created_at) AS store_updated_at,
+          products.updated_at AS product_updated_at,
           stores.image_url AS store_image_url,
           products.id AS product_id,
           products.product_name,
@@ -405,7 +575,7 @@ router.get("/", searchLimiter, async (req, res) => {
 
       const results = buildSearchResults(
         [...productMatches.rows, ...storeMatches.rows].slice(0, fetchLimit * 2),
-        { hasCoords, userLat, userLng },
+        { filters, hasCoords, userLat, userLng },
       ).slice(0, resultLimit);
 
       console.log("[search] response summary", {
@@ -449,6 +619,8 @@ router.get("/", searchLimiter, async (req, res) => {
         stores.address,
         stores.latitude,
         stores.longitude,
+        COALESCE(stores.updated_at, stores.created_at) AS store_updated_at,
+        NULL::timestamptz AS product_updated_at,
         stores.image_url AS store_image_url,
         NULL::integer AS product_id,
         NULL::text AS product_name,
@@ -476,10 +648,12 @@ router.get("/", searchLimiter, async (req, res) => {
       SELECT
         stores.id AS store_id,
         stores.store_name,
-        stores.category,
+        COALESCE(products.category, stores.category) AS category,
         stores.address,
         stores.latitude,
         stores.longitude,
+        COALESCE(stores.updated_at, stores.created_at) AS store_updated_at,
+        products.updated_at AS product_updated_at,
         stores.image_url AS store_image_url,
         products.id AS product_id,
         products.product_name,
@@ -543,7 +717,7 @@ router.get("/", searchLimiter, async (req, res) => {
 
     const results = buildSearchResults(
       [...productMatches.rows, ...storeMatches.rows],
-      { hasCoords, userLat, userLng },
+      { filters, hasCoords, userLat, userLng },
     ).slice(0, resultLimit);
 
     console.log("[search] response summary", {
@@ -582,9 +756,8 @@ router.get("/", searchLimiter, async (req, res) => {
       duration_ms: Date.now() - startedAt,
     });
 
-    return sendError(res, 500, error?.message || "Something went wrong", {
+    return sendError(res, 500, "Something went wrong", {
       message: "Something went wrong",
-      error: error?.message || "Unknown error",
       results: [],
     });
   }

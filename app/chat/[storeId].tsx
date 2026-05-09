@@ -3,6 +3,7 @@ import { BackPillButton } from "@/components/ui/back-pill-button";
 import { ChatInputBar } from "@/components/ui/chat-input-bar";
 import { ErrorCard, LoadingCard, SkeletonCard } from "@/components/ux-state";
 import { theme } from "@/constants/theme";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
 import { buildSessionPatchFromAuthUser } from "@/services/auth-api";
 import {
   fetchChatConversation,
@@ -18,6 +19,13 @@ import {
   persistHiddenMessageIds,
 } from "@/services/chat-local-visibility";
 import { buildChatRequestMessage } from "@/services/chat-request";
+import {
+  connectChatSocket,
+  disconnectChatSocket,
+  joinChatConversationRoom,
+  leaveChatConversationRoom,
+  subscribeChatRealtimeMessages,
+} from "@/services/chat-socket";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import {
   updateMobileSession,
@@ -102,6 +110,11 @@ function buildStoreInitial(name: string) {
   return trimmed ? trimmed.charAt(0).toUpperCase() : "S";
 }
 
+function toInteger(value: unknown) {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  return Number.isInteger(parsed) ? parsed : null;
+}
+
 export default function ChatThreadScreen() {
   const params = useLocalSearchParams();
   const router = useRouter();
@@ -117,6 +130,12 @@ export default function ChatThreadScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [quotaNotice, setQuotaNotice] = useState("");
+  const loadProgress = useProgressiveLoadingCopy({
+    active: isLoading,
+  });
+  const sendProgress = useProgressiveLoadingCopy({
+    active: isSending,
+  });
   const [optimisticMessages, setOptimisticMessages] = useState<DraftBubble[]>(
     [],
   );
@@ -317,6 +336,126 @@ export default function ChatThreadScreen() {
     );
   }, [conversation, session.authToken]);
 
+  useEffect(() => {
+    if (!session.authToken) {
+      return;
+    }
+
+    connectChatSocket(session.authToken);
+
+    return () => {
+      disconnectChatSocket();
+    };
+  }, [session.authToken]);
+
+  useEffect(() => {
+    const activeConversationId = toInteger(conversation?.id ?? conversationId);
+
+    if (!activeConversationId || !session.authToken) {
+      return;
+    }
+
+    joinChatConversationRoom(activeConversationId);
+
+    return () => {
+      leaveChatConversationRoom(activeConversationId);
+    };
+  }, [conversation?.id, conversationId, session.authToken]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeChatRealtimeMessages((incomingMessage) => {
+      const activeConversationId = toInteger(
+        conversation?.id ?? conversationId,
+      );
+
+      if (!activeConversationId) {
+        return;
+      }
+
+      if (incomingMessage.conversation_id !== activeConversationId) {
+        return;
+      }
+
+      setConversation((currentConversation) => {
+        if (!currentConversation) {
+          return currentConversation;
+        }
+
+        const hasMessageWithId =
+          incomingMessage.id !== null &&
+          currentConversation.messages.some(
+            (existing) => existing.id === incomingMessage.id,
+          );
+
+        if (hasMessageWithId) {
+          return currentConversation;
+        }
+
+        const nextMessage: ChatMessage = {
+          conversation_id: incomingMessage.conversation_id,
+          created_at: incomingMessage.created_at,
+          id: incomingMessage.id ?? Date.now(),
+          receiver_id: incomingMessage.receiver_id ?? 0,
+          sender_id: incomingMessage.sender_id,
+          text: incomingMessage.text,
+        };
+
+        const nextMessages = [
+          ...currentConversation.messages,
+          nextMessage,
+        ].sort((left, right) => {
+          const leftTime = new Date(left.created_at).getTime();
+          const rightTime = new Date(right.created_at).getTime();
+
+          if (leftTime !== rightTime) {
+            return leftTime - rightTime;
+          }
+
+          return left.id - right.id;
+        });
+
+        return {
+          ...currentConversation,
+          messages: nextMessages,
+        };
+      });
+
+      setOptimisticMessages((current) =>
+        current.filter((optimisticMessage) => {
+          const optimisticSenderId = toInteger(optimisticMessage.sender_id);
+          const sameSender = optimisticSenderId === incomingMessage.sender_id;
+          const sameText =
+            optimisticMessage.text.trim() === incomingMessage.text.trim();
+
+          if (!sameSender || !sameText) {
+            return true;
+          }
+
+          const optimisticCreatedAt = new Date(
+            optimisticMessage.created_at,
+          ).getTime();
+          const incomingCreatedAt = new Date(
+            incomingMessage.created_at,
+          ).getTime();
+
+          if (
+            Number.isFinite(optimisticCreatedAt) &&
+            Number.isFinite(incomingCreatedAt) &&
+            Math.abs(optimisticCreatedAt - incomingCreatedAt) > 2 * 60 * 1000
+          ) {
+            return true;
+          }
+
+          return false;
+        }),
+      );
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [conversation?.id, conversationId]);
+
   const handleSend = async () => {
     const trimmedDraft = draft.trim();
     if (!trimmedDraft || isSending || !session.authToken) return;
@@ -456,8 +595,38 @@ export default function ChatThreadScreen() {
       }
     }
 
-    setConversation(result.conversation);
-    setOptimisticMessages([]);
+    const sentMessage = result.sentMessage;
+
+    if (conversationId && sentMessage) {
+      setConversation((currentConversation) => {
+        if (!currentConversation) {
+          return result.conversation;
+        }
+
+        const alreadyExists = currentConversation.messages.some(
+          (message) => message.id === sentMessage.id,
+        );
+
+        if (alreadyExists) {
+          return {
+            ...result.conversation,
+            messages: currentConversation.messages,
+          };
+        }
+
+        return {
+          ...result.conversation,
+          messages: [...currentConversation.messages, sentMessage],
+        };
+      });
+      setOptimisticMessages((current) =>
+        current.filter((message) => message.id !== optimisticMessage.id),
+      );
+    } else {
+      setConversation(result.conversation);
+      setOptimisticMessages([]);
+    }
+
     setStoreName(result.conversation.store_name);
     setIsSending(false);
     showFlashFeedback("Message sent.");
@@ -474,13 +643,6 @@ export default function ChatThreadScreen() {
   const messages = conversation?.messages ?? [];
   const hasDraftPreview =
     !conversationId && !messages.length && Boolean(draft.trim());
-  const renderedMessages = [
-    ...messages,
-    ...optimisticMessages.filter(
-      (optimisticMessage) =>
-        !messages.some((message) => message.text === optimisticMessage.text),
-    ),
-  ];
   const threadTitle = storeName || "Store";
   const activeThreadKey = conversation?.id
     ? `conversation:${conversation.id}`
@@ -496,6 +658,54 @@ export default function ChatThreadScreen() {
     const normalized = String(message.id).trim();
     return normalized ? normalized : null;
   };
+
+  const renderedMessages = [
+    ...messages,
+    ...optimisticMessages.filter((optimisticMessage) => {
+      const optimisticId = getMessageId(optimisticMessage);
+
+      if (optimisticId) {
+        const duplicateById = messages.some(
+          (message) => String(message.id) === optimisticId,
+        );
+
+        if (duplicateById) {
+          return false;
+        }
+      }
+
+      const optimisticSenderId = toInteger(optimisticMessage.sender_id);
+
+      return !messages.some((message) => {
+        if (optimisticSenderId === null) {
+          return false;
+        }
+
+        const sameSender = message.sender_id === optimisticSenderId;
+        const sameText = message.text.trim() === optimisticMessage.text.trim();
+
+        if (!sameSender || !sameText) {
+          return false;
+        }
+
+        const optimisticCreatedAt = new Date(
+          optimisticMessage.created_at,
+        ).getTime();
+        const existingCreatedAt = new Date(message.created_at).getTime();
+
+        if (
+          !Number.isFinite(optimisticCreatedAt) ||
+          !Number.isFinite(existingCreatedAt)
+        ) {
+          return false;
+        }
+
+        return (
+          Math.abs(optimisticCreatedAt - existingCreatedAt) <= 2 * 60 * 1000
+        );
+      });
+    }),
+  ];
 
   const visibleMessages = renderedMessages.filter((message) => {
     const id = getMessageId(message);
@@ -744,7 +954,11 @@ export default function ChatThreadScreen() {
                 <View style={styles.stateWrap}>
                   <LoadingCard
                     message="Loading conversation"
-                    detail="Fetching messages."
+                    detail={
+                      loadProgress.elapsedMs >= 18000
+                        ? "Still loading messages... network is slow."
+                        : loadProgress.message || "Fetching messages."
+                    }
                   />
                   <SkeletonCard height={72} />
                   <SkeletonCard height={64} />
@@ -975,6 +1189,9 @@ export default function ChatThreadScreen() {
               placeholder={`Message ${title}...`}
               value={draft}
             />
+            {isSending && sendProgress.message ? (
+              <Text style={styles.sendProgressText}>{sendProgress.message}</Text>
+            ) : null}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -1299,5 +1516,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: "rgba(255,255,255,0.06)",
     backgroundColor: "rgba(8, 12, 24, 0.92)",
+  },
+  sendProgressText: {
+    color: theme.colors.mutedText,
+    fontSize: 12,
+    marginTop: -4,
+    paddingBottom: 8,
+    textAlign: "center",
   },
 });

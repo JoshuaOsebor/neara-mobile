@@ -200,8 +200,9 @@ export default function SavedTab() {
 
             {showEmptyState ? (
               <EmptyCard
+                icon="🏪"
                 title="No saved stores yet"
-                detail="Browse stores and save the ones you want to come back to later."
+                detail="Browse stores and tap the bookmark to save them here."
               />
             ) : null}
 

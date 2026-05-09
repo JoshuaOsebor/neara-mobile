@@ -60,6 +60,7 @@ export type StoreProductRecord = {
   description: string;
   id: string;
   image: string;
+  images: string[];
   name: string;
   storeId: string;
   tags: string[];
@@ -179,6 +180,35 @@ function normalizeStorePhotos(
   }
 
   return [primary, ...normalized.filter((photo) => photo !== primary)];
+}
+
+function normalizeProductImages(images: unknown, fallbackImage = "") {
+  const normalized = Array.isArray(images)
+    ? images
+        .map((image) => {
+          if (typeof image === "string") {
+            return normalizeText(image);
+          }
+
+          if (image && typeof image === "object") {
+            return normalizeText((image as { image_url?: unknown }).image_url);
+          }
+
+          return "";
+        })
+        .filter(Boolean)
+    : [];
+  const fallback = normalizeText(fallbackImage);
+
+  if (!fallback) {
+    return normalized;
+  }
+
+  if (normalized.length === 0) {
+    return [fallback];
+  }
+
+  return [fallback, ...normalized.filter((image) => image !== fallback)];
 }
 
 function buildCoordinatesCacheKey(
@@ -463,6 +493,7 @@ export function normalizeStoreProductRecord(
     category?: string | null;
     description?: string | null;
     image_url?: string | null;
+    images?: unknown;
     product_id?: number | string;
     product_name?: string;
     tags?: string[] | null;
@@ -484,11 +515,17 @@ export function normalizeStoreProductRecord(
     return null;
   }
 
+  const images = normalizeProductImages(
+    product.images,
+    product.image_url || "",
+  );
+
   return {
     category: normalizeText(product.category) || fallbackCategory,
     description: normalizeText(product.description),
     id,
-    image: normalizeText(product.image_url),
+    image: images[0] || normalizeText(product.image_url),
+    images,
     name,
     storeId,
     tags: Array.isArray(product.tags)
@@ -547,6 +584,18 @@ export function normalizeStoreDetailPayload(
     products,
     store: normalizedStore,
   };
+}
+
+export function invalidateStoreDetailCache(storeId?: string | null) {
+  if (!storeId) {
+    storeDetailCache.clear();
+    inflightStoreDetailRequests.clear();
+    return;
+  }
+
+  const normalizedStoreId = String(storeId);
+  storeDetailCache.delete(normalizedStoreId);
+  inflightStoreDetailRequests.delete(normalizedStoreId);
 }
 
 export async function loadStoreDetailRecord(storeId: string) {

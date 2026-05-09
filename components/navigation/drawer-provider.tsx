@@ -43,7 +43,6 @@ type DrawerItem = {
   href: string;
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
-  showBadge?: boolean;
 };
 
 function isItemActive(pathname: string, href: string) {
@@ -140,7 +139,6 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
         ? "/store/chats"
         : "/store/chats/locked"
       : "/(tabs)/chats";
-    const chatLabel = "Chats";
     const items: DrawerItem[] = [
       { href: "/(tabs)/profile", icon: "person-outline", label: "Profile" },
       ...(session.isStoreOwner
@@ -164,7 +162,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
       {
         href: chatHref,
         icon: "chatbubble-ellipses-outline",
-        label: chatLabel,
+        label: "Chats",
       },
       ...(session.isStoreOwner
         ? [
@@ -195,6 +193,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
     session.isPro,
     session.isStoreOwner,
     session,
+    pathname,
   ]);
   return (
     <DrawerContext.Provider value={value}>
@@ -289,9 +288,6 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
                         >
                           {item.label}
                         </Text>
-                        {item.showBadge ? (
-                          <View style={styles.unreadDot} />
-                        ) : null}
                         <Ionicons
                           color={active ? "#B8C2D9" : "#7F8EAD"}
                           name="chevron-forward"
@@ -484,13 +480,6 @@ const styles = StyleSheet.create({
   },
   navLabelActive: {
     color: "#F5F7FB",
-  },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#4A88FF",
-    marginRight: 6,
   },
   bottomActionWrap: {
     borderTopWidth: 1,

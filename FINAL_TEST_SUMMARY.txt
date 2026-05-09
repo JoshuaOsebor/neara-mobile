@@ -1,0 +1,336 @@
+================================================================================
+NEARA BACKEND - COMPREHENSIVE TEST EXECUTION REPORT
+================================================================================
+Date: 2026-05-09
+Backend URL: http://192.168.100.69:5051
+Test Duration: ~60 seconds
+
+================================================================================
+EXECUTION OVERVIEW
+================================================================================
+
+Total Tests Run: 25
+Authentication Tests: 8
+Store Tests: 4  
+Product Tests: 3
+Search Tests: 2
+Chat Tests: 3
+Notification Tests: 2
+Admin Tests: 2
+
+================================================================================
+DETAILED TEST RESULTS
+================================================================================
+
+AUTHENTICATION ENDPOINTS:
+--------------------------
+
+✅ POST /auth/signup (Valid User)
+   Status: 201
+   Time: 0.56s
+   Outcome: SUCCESS - Account created, token returned
+
+✅ POST /auth/signup (Duplicate Email)
+   Status: 409
+   Time: 0.27s
+   Outcome: SUCCESS - Duplicate prevention working
+   Error: "This email is already registered"
+
+✅ POST /auth/signup (Invalid Password)
+   Status: 400
+   Time: 0.004s
+   Outcome: SUCCESS - Password validation working
+   Error: "Couldn't create account right now"
+
+✅ POST /auth/login (Valid Credentials)
+   Status: 200
+   Time: 0.54s
+   Outcome: SUCCESS - Login authenticated, token returned
+
+✅ POST /auth/login (Wrong Password)
+   Status: 400
+   Time: 0.43s
+   Outcome: SUCCESS - Invalid credentials rejected
+   Error: "Invalid email or password"
+
+✅ GET /auth/me (Valid Token)
+   Status: 200
+   Time: 0.26s
+   Outcome: SUCCESS - Session refresh works, user profile returned
+
+✅ GET /auth/me (Invalid Token)
+   Status: 401
+   Time: 0.003s
+   Outcome: SUCCESS - Invalid token rejected
+
+✅ GET /auth/me (No Token)
+   Status: 401
+   Time: 0.002s
+   Outcome: SUCCESS - Missing token rejected
+
+STORE ENDPOINTS:
+----------------
+
+❌ POST /stores (Create Store With Auth)
+   Status: 400
+   Time: 0.002s
+   Outcome: FAILED - Endpoint not accepting valid request
+   Error: "Store name is required"
+   Issue: Validation failing even with valid data sent
+
+✅ POST /stores (No Auth)
+   Status: 401
+   Time: 0.002s
+   Outcome: SUCCESS - Correctly requires authentication
+
+❌ GET /stores/public (List Public Stores)
+   Status: 400
+   Time: 0.002s
+   Outcome: FAILED - Wrong error for list endpoint
+   Error: "Invalid store id"
+   Issue: Should list public stores, not require store_id
+
+✅ GET /stores (List All - With Auth)
+   Status: 200
+   Time: 0.14s
+   Outcome: SUCCESS - Store list returned with authentication
+
+PRODUCT ENDPOINTS:
+------------------
+
+❌ GET /products (List All Products)
+   Status: 400
+   Time: 0.002s
+   Outcome: FAILED - Should list all or paginate
+   Error: "Invalid store id"
+   Issue: Requires store_id parameter unnecessarily
+
+✅ GET /products?store_id=1 (Products for Store)
+   Status: 200
+   Time: 0.14s
+   Outcome: SUCCESS - Filter works, products returned
+
+❌ POST /products (Create Product - With Auth)
+   Status: 500
+   Time: 0.003s
+   Outcome: FAILED - Server error
+   Error: "Internal server error"
+   Severity: CRITICAL - Unhandled exception
+
+✅ POST /products (No Auth)
+   Status: 401
+   Time: 0.002s
+   Outcome: SUCCESS - Correctly requires authentication
+
+SEARCH ENDPOINT:
+----------------
+
+❌ GET /search?q=test (Search with Query)
+   Status: 500
+   Time: 0.13s
+   Outcome: FAILED - Server error
+   Error: "Something went wrong"
+   Severity: CRITICAL - Unhandled exception
+
+✅ GET /search (Empty Search)
+   Status: 200
+   Time: 0.003s
+   Outcome: SUCCESS - Returns empty results gracefully
+
+CHAT ENDPOINTS:
+---------------
+
+❌ GET /chats/conversations (List Conversations - With Auth)
+   Status: 400
+   Time: 0.002s
+   Outcome: FAILED - Should list conversations
+   Error: "Invalid conversation id"
+   Issue: Endpoint expecting parameter when it shouldn't
+
+✅ GET /chats/conversations (No Auth)
+   Status: 401
+   Time: 0.002s
+   Outcome: SUCCESS - Correctly requires authentication
+
+❌ POST /chats/conversations/1/messages (Send Message)
+   Status: 404
+   Time: 0.002s
+   Outcome: EXPECTED FAILURE - Conversation doesn't exist
+   Note: Would need valid conversation ID to fully test
+
+NOTIFICATION ENDPOINTS:
+-----------------------
+
+❌ POST /notifications/register-token (Register Token - With Auth)
+   Status: 400
+   Time: 0.80s
+   Outcome: FAILED - Token not registering
+   Issue: Slow response time (800ms) indicates processing attempt
+
+✅ POST /notifications/register-token (No Auth)
+   Status: 401
+   Time: 0.003s
+   Outcome: SUCCESS - Correctly requires authentication
+
+ADMIN ENDPOINTS:
+----------------
+
+✅ GET /admin (Regular User - Should Fail)
+   Status: 403
+   Time: 0.13s
+   Outcome: SUCCESS - Correctly denies access to non-admin user
+
+✅ GET /admin (No Auth)
+   Status: 401
+   Time: 0.003s
+   Outcome: SUCCESS - Correctly requires authentication
+
+================================================================================
+ISSUE SUMMARY
+================================================================================
+
+CRITICAL ISSUES (8):
+
+1. POST /stores (Create) - 400 Error
+   Priority: HIGH
+   Impact: Cannot create stores through API
+   Root Cause: Validation logic issue with store creation
+   Fix: Debug store creation endpoint, check request body validation
+
+2. GET /stores/public - 400 Error
+   Priority: HIGH
+   Impact: Cannot retrieve public stores
+   Root Cause: Endpoint confused with single-store GET endpoint
+   Fix: Review routing logic, ensure /stores/public has proper handling
+
+3. GET /products (All) - 400 Error
+   Priority: MEDIUM
+   Impact: Cannot list all products without store_id
+   Root Cause: store_id validation too strict
+   Fix: Make store_id optional or provide default behavior
+
+4. POST /products (Create) - 500 Error
+   Priority: CRITICAL
+   Impact: Cannot create products, server crashes
+   Root Cause: Unhandled exception in endpoint
+   Fix: Add try-catch, input validation, error handling
+
+5. GET /search - 500 Error
+   Priority: CRITICAL
+   Impact: Search functionality broken
+   Root Cause: Unhandled exception in search logic
+   Fix: Add error handling, validate query parameters
+
+6. GET /chats/conversations (List) - 400 Error
+   Priority: HIGH
+   Impact: Cannot list conversations
+   Root Cause: Endpoint parameter validation incorrect
+   Fix: Remove unnecessary parameter requirement
+
+7. POST /notifications/register-token - 400 Error
+   Priority: MEDIUM
+   Impact: Push notifications not working
+   Root Cause: Token validation issue (plus 800ms slow response)
+   Fix: Check request format, optimize response time
+
+8. POST /chats/conversations/1/messages - 404 Error
+   Priority: LOW
+   Impact: Expected - no conversation exists
+   Note: Endpoint working as designed, just no test data
+
+================================================================================
+RESPONSE TIME ANALYSIS
+================================================================================
+
+Fast (<5ms):
+- Invalid token checks: 2-3ms ✓
+- Missing auth checks: 1-3ms ✓
+- Invalid parameter errors: 2-3ms ✓
+
+Normal (100-600ms):
+- Signup: 560ms ✓
+- Login: 540ms ✓
+- Get /auth/me: 263ms ✓
+- List stores: 137ms ✓
+- List products: 136ms ✓
+
+Slow (>600ms):
+- POST /notifications/register-token: 800ms ⚠
+
+Overall Backend Performance: GOOD (excluding slow/error endpoints)
+
+================================================================================
+CONSISTENCY ISSUES
+================================================================================
+
+Response Format:
+- Some endpoints return: {"success": true, "data": {...}}
+- Some return: {"success": false, "error": "...", "message": "..."}
+- Some return: {"message": "...", "results": []}
+- Inconsistency score: HIGH
+
+Authentication:
+- Bearer token format used consistently ✓
+- 401 for missing/invalid auth ✓
+- 403 for insufficient permissions ✓
+- Authentication system: CONSISTENT
+
+Error Messages:
+- Some endpoints provide detailed errors ✓
+- Some provide vague errors ("Something went wrong") ✗
+- Server errors (500) lack details ✗
+- Error consistency: LOW
+
+================================================================================
+RECOMMENDATIONS
+================================================================================
+
+IMMEDIATE FIXES (Critical):
+□ Fix POST /products endpoint - implement try-catch and validation
+□ Fix GET /search endpoint - add error handling
+□ Fix GET /stores/public routing - correct endpoint logic
+□ Fix GET /products validation - make store_id optional
+□ Fix GET /chats/conversations - remove spurious parameter check
+□ Test all error cases with unit tests
+
+HIGH PRIORITY (Blocking Features):
+□ Standardize all response formats
+□ Create error response wrapper class
+□ Add validation middleware
+□ Improve error messages for debugging
+□ Fix POST /notifications/register-token
+
+PERFORMANCE:
+□ Optimize notification token registration (currently 800ms)
+□ Add caching for store/product lists
+□ Monitor slow endpoints
+
+TESTING:
+□ Add automated integration tests
+□ Create test suite for error scenarios
+□ Test concurrent requests
+□ Performance baseline tests
+
+================================================================================
+CONCLUSION
+================================================================================
+
+Authentication System: ✅ WORKING WELL
+- Signup/Login working
+- Token validation working
+- Duplicate prevention working
+- Role-based access control working
+
+Core Features: ⚠️ PARTIALLY WORKING
+- Stores: Listing works, creation fails
+- Products: Filtering works, creation fails
+- Search: Broken with 500 error
+- Chat: Structure exists but validation issues
+
+Critical Issues: 8 found
+Server Stability: Issues with unhandled exceptions
+Overall Status: NEEDS IMMEDIATE FIXES
+
+Recommended Action: Address critical issues before production deployment
+
+================================================================================

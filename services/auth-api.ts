@@ -476,6 +476,16 @@ export async function initializeProSubscriptionWithBackend(
   );
 
   if (!result.ok || !result.data.reference) {
+    if (__DEV__) {
+      console.log("[paystack][frontend][pro-init] response:", {
+        code: result.code,
+        data: result.data,
+        error: result.error,
+        ok: result.ok,
+        status: result.status,
+      });
+    }
+
     return {
       code: result.code,
       error: result.ok
@@ -484,6 +494,16 @@ export async function initializeProSubscriptionWithBackend(
       ok: false as const,
       status: result.status,
     };
+  }
+
+  if (__DEV__) {
+    console.log("[paystack][frontend][pro-init] response:", {
+      code: result.code,
+      data: result.data,
+      error: result.error,
+      ok: result.ok,
+      status: result.status,
+    });
   }
 
   return {
@@ -592,6 +612,16 @@ export async function initializeStoreSubscriptionWithBackend(
   );
 
   if (!result.ok || !result.data.reference) {
+    if (__DEV__) {
+      console.log("[paystack][frontend][store-init] response:", {
+        code: result.code,
+        data: result.data,
+        error: result.error,
+        ok: result.ok,
+        status: result.status,
+      });
+    }
+
     return {
       code: result.code,
       error: result.ok
@@ -600,6 +630,16 @@ export async function initializeStoreSubscriptionWithBackend(
       ok: false as const,
       status: result.status,
     };
+  }
+
+  if (__DEV__) {
+    console.log("[paystack][frontend][store-init] response:", {
+      code: result.code,
+      data: result.data,
+      error: result.error,
+      ok: result.ok,
+      status: result.status,
+    });
   }
 
   return {

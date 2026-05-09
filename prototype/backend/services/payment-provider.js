@@ -1,5 +1,8 @@
 const { payment } = require("../config/env");
 
+const SHOULD_LOG_PAYSTACK_DEBUG = process.env.NODE_ENV !== "production";
+const PAYSTACK_HTTP_TIMEOUT_MS = 8000;
+
 function buildPaymentError(code, message) {
   const error = new Error(message);
   error.code = code;
@@ -34,10 +37,16 @@ async function initializeSubscriptionCheckout({
   }
 
   let response;
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    PAYSTACK_HTTP_TIMEOUT_MS,
+  );
 
   try {
     response = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
+      signal: controller.signal,
       headers: {
         Authorization: `Bearer ${payment.paystackSecretKey}`,
         "Content-Type": "application/json",
@@ -74,9 +83,20 @@ async function initializeSubscriptionCheckout({
       temporaryErrorCode,
       "Payment provider is temporarily unavailable",
     );
+  } finally {
+    clearTimeout(timeout);
   }
 
   const payload = await response.json();
+
+  if (SHOULD_LOG_PAYSTACK_DEBUG) {
+    console.log("[paystack][initialize] http_status:", response.status);
+    console.log("[paystack][initialize] payload:", payload);
+    console.log(
+      "[paystack][initialize] has authorization_url:",
+      Boolean(payload?.data?.authorization_url),
+    );
+  }
 
   if (!response.ok || !payload?.status || !payload?.data?.authorization_url) {
     throw buildPaymentError(
@@ -120,11 +140,17 @@ async function verifySubscriptionPayment(
   }
 
   let response;
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    PAYSTACK_HTTP_TIMEOUT_MS,
+  );
 
   try {
     response = await fetch(
       `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
       {
+        signal: controller.signal,
         headers: {
           Authorization: `Bearer ${payment.paystackSecretKey}`,
         },
@@ -135,6 +161,8 @@ async function verifySubscriptionPayment(
       temporaryErrorCode,
       "Payment provider is temporarily unavailable",
     );
+  } finally {
+    clearTimeout(timeout);
   }
 
   const payload = await response.json();

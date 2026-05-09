@@ -4,11 +4,18 @@
 const express = require("express");
 const { Buffer } = require("node:buffer");
 const authMiddleware = require("../middleware/authMiddleware");
-const { invalidatePublicReadCaches } = require("../utils/publicRouteCaches");
+const {
+  invalidatePublicReadCaches,
+  publicProductCache,
+} = require("../utils/publicRouteCaches");
 
 const router = express.Router();
 
 const pool = require("../config/db");
+
+function buildPublicProductCacheKey(prefix, req) {
+  return `${prefix}:${req.originalUrl}`;
+}
 
 function normalizeText(value) {
   if (typeof value !== "string") {
@@ -32,6 +39,213 @@ function isInlineDataUrl(value) {
 function sanitizePublicImageUrl(value) {
   const normalized = normalizeNullableText(value);
   return normalized || null;
+}
+
+function normalizeSortOrder(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  const numericValue = Number.parseInt(String(value), 10);
+
+  if (!Number.isInteger(numericValue) || numericValue < 0) {
+    return null;
+  }
+
+  return numericValue;
+}
+
+function normalizeProductImagesInput(images) {
+  if (!Array.isArray(images)) {
+    return {
+      errors: [],
+      provided: false,
+      images: [],
+    };
+  }
+
+  const normalizedImages = [];
+  const errors = [];
+
+  images.forEach((image, index) => {
+    if (typeof image === "string") {
+      const imageUrl = sanitizePublicImageUrl(image);
+
+      if (!imageUrl) {
+        return;
+      }
+
+      normalizedImages.push({
+        image_url: imageUrl,
+        public_id: null,
+        sort_order: index,
+      });
+      return;
+    }
+
+    if (!image || typeof image !== "object") {
+      errors.push(`images[${index}] must be a string or object`);
+      return;
+    }
+
+    const imageUrl = sanitizePublicImageUrl(image.image_url);
+
+    if (!imageUrl) {
+      if (
+        image.image_url === undefined ||
+        image.image_url === null ||
+        image.image_url === ""
+      ) {
+        return;
+      }
+
+      errors.push(`images[${index}].image_url must be a valid URL`);
+      return;
+    }
+
+    const normalizedImageSortOrder = normalizeSortOrder(image.sort_order);
+
+    if (image.sort_order !== undefined && normalizedImageSortOrder === null) {
+      errors.push(
+        `images[${index}].sort_order must be a valid non-negative integer`,
+      );
+      return;
+    }
+
+    normalizedImages.push({
+      image_url: imageUrl,
+      public_id: normalizeNullableText(image.public_id),
+      sort_order: normalizedImageSortOrder ?? index,
+    });
+  });
+
+  return {
+    errors,
+    provided: true,
+    images: normalizedImages
+      .sort((left, right) => left.sort_order - right.sort_order)
+      .map((image, index) => ({
+        ...image,
+        sort_order: index,
+      })),
+  };
+}
+
+function buildStoredProductImages(images, fallbackImageUrl) {
+  if (images.length > 0) {
+    return images;
+  }
+
+  const normalizedFallbackImageUrl = sanitizePublicImageUrl(fallbackImageUrl);
+
+  if (!normalizedFallbackImageUrl) {
+    return [];
+  }
+
+  return [
+    {
+      image_url: normalizedFallbackImageUrl,
+      public_id: null,
+      sort_order: 0,
+    },
+  ];
+}
+
+async function insertProductImages(client, productId, images) {
+  const createdImages = [];
+
+  for (const image of images) {
+    const result = await client.query(
+      `
+      INSERT INTO product_images (product_id, image_url, public_id, sort_order)
+      VALUES ($1, $2, $3, $4)
+      RETURNING id, image_url, public_id, sort_order
+      `,
+      [productId, image.image_url, image.public_id, image.sort_order],
+    );
+
+    createdImages.push({
+      id: result.rows[0].id,
+      image_url: sanitizePublicImageUrl(result.rows[0].image_url),
+      public_id: normalizeNullableText(result.rows[0].public_id),
+      sort_order: Number(result.rows[0].sort_order || 0),
+    });
+  }
+
+  return createdImages;
+}
+
+async function replaceProductImages(client, productId, images) {
+  await client.query("DELETE FROM product_images WHERE product_id = $1", [
+    productId,
+  ]);
+
+  return insertProductImages(client, productId, images);
+}
+
+async function fetchProductImagesByProductIds(client, productIds) {
+  const normalizedProductIds = Array.from(
+    new Set(
+      productIds
+        .map((productId) => Number(productId))
+        .filter((productId) => Number.isInteger(productId) && productId > 0),
+    ),
+  );
+
+  if (normalizedProductIds.length === 0) {
+    return new Map();
+  }
+
+  const result = await client.query(
+    `
+    SELECT id, product_id, image_url, public_id, sort_order
+    FROM product_images
+    WHERE product_id = ANY($1::int[])
+    ORDER BY product_id ASC, sort_order ASC, id ASC
+    `,
+    [normalizedProductIds],
+  );
+
+  const imagesByProductId = new Map();
+
+  for (const row of result.rows) {
+    if (!imagesByProductId.has(row.product_id)) {
+      imagesByProductId.set(row.product_id, []);
+    }
+
+    imagesByProductId.get(row.product_id).push({
+      id: row.id,
+      image_url: sanitizePublicImageUrl(row.image_url),
+      public_id: normalizeNullableText(row.public_id),
+      sort_order: Number(row.sort_order || 0),
+    });
+  }
+
+  return imagesByProductId;
+}
+
+function buildResponseProductImages(product, imagesByProductId) {
+  const productId = Number(product.product_id ?? product.id);
+  const images = imagesByProductId.get(productId) || [];
+
+  if (images.length > 0) {
+    return images;
+  }
+
+  const fallbackImageUrl = sanitizePublicImageUrl(product.image_url);
+
+  if (!fallbackImageUrl) {
+    return [];
+  }
+
+  return [
+    {
+      id: null,
+      image_url: fallbackImageUrl,
+      public_id: null,
+      sort_order: 0,
+    },
+  ];
 }
 
 function normalizePrice(value) {
@@ -573,8 +787,15 @@ async function insertProductWithVariants(client, payload) {
     createdVariants.push(variantResult.rows[0]);
   }
 
+  const createdImages = await insertProductImages(
+    client,
+    createdProduct.id,
+    buildStoredProductImages(payload.images || [], createdProduct.image_url),
+  );
+
   return {
     ...createdProduct,
+    images: createdImages,
     variants: createdVariants,
   };
 }
@@ -595,6 +816,7 @@ router.post("/", authMiddleware, async (req, res) => {
       category,
       description,
       image_url,
+      images,
       tags,
       price,
       quantity_available,
@@ -617,6 +839,11 @@ router.post("/", authMiddleware, async (req, res) => {
     const normalizedCategory = normalizeNullableText(category);
     const normalizedDescription = normalizeNullableText(description);
     const normalizedImageUrl = sanitizePublicImageUrl(image_url);
+    const {
+      images: normalizedImages,
+      errors: normalizedImageErrors,
+      provided: imagesProvided,
+    } = normalizeProductImagesInput(images);
     const normalizedTags = normalizeTagList(tags);
     const normalizedBasePrice = normalizePrice(price);
     const rawBaseQuantity = quantity_available ?? stock_quantity;
@@ -644,6 +871,13 @@ router.post("/", authMiddleware, async (req, res) => {
       });
     }
 
+    if (normalizedImageErrors.length > 0) {
+      return res.status(400).json({
+        message: normalizedImageErrors[0],
+        errors: normalizedImageErrors,
+      });
+    }
+
     if (normalizedVariants.length === 0 && normalizedBasePrice === null) {
       return res.status(400).json({
         message: "price is required when no variants are provided",
@@ -667,6 +901,9 @@ router.post("/", authMiddleware, async (req, res) => {
       });
     }
 
+    const primaryImageUrl =
+      normalizedImages[0]?.image_url || normalizedImageUrl || null;
+
     await client.query("BEGIN");
     transactionOpen = true;
 
@@ -688,7 +925,8 @@ router.post("/", authMiddleware, async (req, res) => {
       baseQuantity: normalizedBaseQuantity,
       category: normalizedCategory,
       description: normalizedDescription,
-      imageUrl: normalizedImageUrl,
+      imageUrl: primaryImageUrl,
+      images: normalizedImages,
       productName: normalizedProductName,
       storeId: normalizedStoreId,
       tags: normalizedTags,
@@ -1002,6 +1240,13 @@ router.get("/", async (req, res) => {
   const startedAt = Date.now();
 
   try {
+    const cacheKey = buildPublicProductCacheKey("products", req);
+    const cachedPayload = publicProductCache.get(cacheKey);
+
+    if (cachedPayload) {
+      return res.json(cachedPayload);
+    }
+
     const storeId = Number.parseInt(String(req.query.store_id || ""), 10);
 
     if (Number.isNaN(storeId)) {
@@ -1038,6 +1283,10 @@ router.get("/", async (req, res) => {
       `,
       [storeId],
     );
+    const productImagesByProductId = await fetchProductImagesByProductIds(
+      pool,
+      productsResult.rows.map((row) => row.product_id),
+    );
     const productsQueryDurationMs = Date.now() - productsQueryStartedAt;
 
     console.log("products?store_id=:id products query", {
@@ -1055,10 +1304,13 @@ router.get("/", async (req, res) => {
         duration_ms: Date.now() - startedAt,
       });
 
-      return res.json({
+      const emptyPayload = {
         message: "Store products fetched successfully",
         products: [],
-      });
+      };
+
+      publicProductCache.set(cacheKey, emptyPayload);
+      return res.json(emptyPayload);
     }
 
     const productsById = new Map();
@@ -1071,6 +1323,7 @@ router.get("/", async (req, res) => {
           category: row.category,
           description: row.description,
           image_url: sanitizePublicImageUrl(row.image_url),
+          images: buildResponseProductImages(row, productImagesByProductId),
           tags: Array.isArray(row.tags) ? row.tags : [],
           variants: [],
         });
@@ -1113,10 +1366,13 @@ router.get("/", async (req, res) => {
       duration_ms: Date.now() - startedAt,
     });
 
-    return res.json({
+    const payload = {
       message: "Store products fetched successfully",
       products,
-    });
+    };
+
+    publicProductCache.set(cacheKey, payload);
+    return res.json(payload);
   } catch (error) {
     console.error("PRODUCTS API ERROR", {
       route: "/products?store_id=:id",
@@ -1135,6 +1391,13 @@ router.get("/", async (req, res) => {
 // Get all products for a store (public)
 router.get("/:storeId", async (req, res) => {
   try {
+    const cacheKey = buildPublicProductCacheKey("products-legacy", req);
+    const cachedPayload = publicProductCache.get(cacheKey);
+
+    if (cachedPayload) {
+      return res.json(cachedPayload);
+    }
+
     const { storeId } = req.params;
 
     const products = await pool.query(
@@ -1155,14 +1418,22 @@ router.get("/:storeId", async (req, res) => {
       `,
       [storeId],
     );
+    const productImagesByProductId = await fetchProductImagesByProductIds(
+      pool,
+      products.rows.map((product) => product.id),
+    );
 
-    res.json({
+    const payload = {
       message: "Products fetched successfully",
       products: products.rows.map((product) => ({
         ...product,
         image_url: sanitizePublicImageUrl(product.image_url),
+        images: buildResponseProductImages(product, productImagesByProductId),
       })),
-    });
+    };
+
+    publicProductCache.set(cacheKey, payload);
+    res.json(payload);
   } catch (error) {
     console.error(error);
     res.status(500).json({
@@ -1186,6 +1457,7 @@ router.put("/:id", authMiddleware, async (req, res) => {
       category,
       description,
       image_url,
+      images,
       tags,
       price,
       quantity_available,
@@ -1249,6 +1521,11 @@ router.put("/:id", authMiddleware, async (req, res) => {
       image_url !== undefined
         ? sanitizePublicImageUrl(image_url)
         : sanitizePublicImageUrl(product.image_url);
+    const {
+      images: normalizedImages,
+      errors: normalizedImageErrors,
+      provided: imagesProvided,
+    } = normalizeProductImagesInput(images);
 
     if (!normalizedProductName) {
       return res.status(400).json({
@@ -1272,6 +1549,13 @@ router.put("/:id", authMiddleware, async (req, res) => {
       return res.status(400).json({
         message: normalizedVariantErrors[0],
         errors: normalizedVariantErrors,
+      });
+    }
+
+    if (normalizedImageErrors.length > 0) {
+      return res.status(400).json({
+        message: normalizedImageErrors[0],
+        errors: normalizedImageErrors,
       });
     }
 
@@ -1312,6 +1596,9 @@ router.put("/:id", authMiddleware, async (req, res) => {
         : existingDefaultVariant
           ? (normalizeUnitCount(existingDefaultVariant.unit_count) ?? 1)
           : 1;
+    const nextImageUrl = imagesProvided
+      ? normalizedImages[0]?.image_url || null
+      : normalizedImageUrl;
 
     if (
       shouldReplaceVariants &&
@@ -1342,7 +1629,7 @@ router.put("/:id", authMiddleware, async (req, res) => {
         normalizedProductName,
         normalizedCategory,
         normalizedDescription,
-        normalizedImageUrl,
+        nextImageUrl,
         finalTags,
         id,
       ],
@@ -1391,6 +1678,19 @@ router.put("/:id", authMiddleware, async (req, res) => {
       }
     }
 
+    let nextImagesByProductId = await fetchProductImagesByProductIds(client, [
+      id,
+    ]);
+
+    if (imagesProvided) {
+      const replacedImages = await replaceProductImages(
+        client,
+        id,
+        buildStoredProductImages(normalizedImages, nextImageUrl),
+      );
+      nextImagesByProductId = new Map([[Number(id), replacedImages]]);
+    }
+
     await client.query("COMMIT");
     transactionOpen = false;
     invalidatePublicReadCaches();
@@ -1399,6 +1699,10 @@ router.put("/:id", authMiddleware, async (req, res) => {
       message: "Product updated successfully",
       product: {
         ...updatedProduct.rows[0],
+        images: buildResponseProductImages(
+          updatedProduct.rows[0],
+          nextImagesByProductId,
+        ),
         variants: nextVariants,
       },
     });

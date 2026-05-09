@@ -16,6 +16,7 @@ function RemoteProductImageComponent({
   return (
     <AppImage
       {...props}
+      cloudinaryPreset="productCard"
       contentFit={contentFit}
       fallbackSource={PRODUCT_PLACEHOLDER}
       placeholder={PRODUCT_PLACEHOLDER}

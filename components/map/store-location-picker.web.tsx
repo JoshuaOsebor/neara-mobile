@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { forwardRef, useImperativeHandle } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { theme } from "@/constants/theme";
@@ -8,16 +9,23 @@ export type StoreCoordinates = {
   longitude: number;
 };
 
-export function StoreLocationPicker({
-  address,
-  coordinates,
-  storeName,
-}: {
-  address: string;
-  coordinates: StoreCoordinates | null;
-  onChange: (coordinates: StoreCoordinates) => void;
-  storeName: string;
-}) {
+export type StoreLocationPickerHandle = {
+  closeSearchUI: () => void;
+};
+
+export const StoreLocationPicker = forwardRef<
+  StoreLocationPickerHandle,
+  {
+    address: string;
+    coordinates: StoreCoordinates | null;
+    onChange: (coordinates: StoreCoordinates) => void;
+    storeName: string;
+  }
+>(function StoreLocationPicker({ address, coordinates, storeName }, ref) {
+  useImperativeHandle(ref, () => ({
+    closeSearchUI: () => {},
+  }));
+
   return (
     <View style={styles.container}>
       <View style={styles.overlay}>
@@ -49,7 +57,7 @@ export function StoreLocationPicker({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

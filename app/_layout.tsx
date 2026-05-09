@@ -297,7 +297,8 @@ export default function RootLayout() {
             contentStyle: {
               backgroundColor: "transparent",
             },
-            animation: "none",
+            animation: "slide_from_right",
+            animationDuration: 260,
           }}
         >
           <Stack.Screen name="index" />

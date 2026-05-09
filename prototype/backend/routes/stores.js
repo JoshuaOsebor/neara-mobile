@@ -33,6 +33,71 @@ function sanitizePublicImageUrl(value) {
   return normalized || null;
 }
 
+async function fetchProductImagesByProductIds(productIds) {
+  const normalizedProductIds = Array.from(
+    new Set(
+      productIds
+        .map((productId) => Number(productId))
+        .filter((productId) => Number.isInteger(productId) && productId > 0),
+    ),
+  );
+
+  if (normalizedProductIds.length === 0) {
+    return new Map();
+  }
+
+  const result = await pool.query(
+    `
+    SELECT id, product_id, image_url, public_id, sort_order
+    FROM product_images
+    WHERE product_id = ANY($1::int[])
+    ORDER BY product_id ASC, sort_order ASC, id ASC
+    `,
+    [normalizedProductIds],
+  );
+
+  const imagesByProductId = new Map();
+
+  for (const row of result.rows) {
+    if (!imagesByProductId.has(row.product_id)) {
+      imagesByProductId.set(row.product_id, []);
+    }
+
+    imagesByProductId.get(row.product_id).push({
+      id: row.id,
+      image_url: sanitizePublicImageUrl(row.image_url),
+      public_id: normalizeNullableText(row.public_id),
+      sort_order: Number(row.sort_order || 0),
+    });
+  }
+
+  return imagesByProductId;
+}
+
+function buildResponseProductImages(product, imagesByProductId) {
+  const productId = Number(product.product_id ?? product.id);
+  const images = imagesByProductId.get(productId) || [];
+
+  if (images.length > 0) {
+    return images;
+  }
+
+  const fallbackImageUrl = sanitizePublicImageUrl(product.image_url);
+
+  if (!fallbackImageUrl) {
+    return [];
+  }
+
+  return [
+    {
+      id: null,
+      image_url: fallbackImageUrl,
+      public_id: null,
+      sort_order: 0,
+    },
+  ];
+}
+
 function hasValidPhoneNumber(value) {
   return String(value || "").replace(/\D/g, "").length >= 7;
 }
@@ -516,8 +581,10 @@ router.get("/:id/full", async (req, res, next) => {
       `,
       [storeId],
     );
+    const productImagesByProductId = await fetchProductImagesByProductIds(
+      productsResult.rows.map((row) => row.product_id),
+    );
 
-    const variantsByProductId = new Map();
     const productsById = new Map();
 
     for (const row of productsResult.rows) {
@@ -528,6 +595,7 @@ router.get("/:id/full", async (req, res, next) => {
           category: row.category,
           description: row.description,
           image_url: sanitizePublicImageUrl(row.image_url),
+          images: buildResponseProductImages(row, productImagesByProductId),
           tags: Array.isArray(row.tags) ? row.tags : [],
           variants: [],
         });
@@ -556,7 +624,6 @@ router.get("/:id/full", async (req, res, next) => {
             : row.stock_quantity,
         in_stock: Boolean(row.in_stock),
       });
-      variantsByProductId.set(row.product_id, product.variants);
     }
 
     const store = normalizeStoreRecord(storeResult.rows[0]);
@@ -850,7 +917,8 @@ router.put("/:id", storeWriteLimiter, authMiddleware, async (req, res) => {
            phone_number = $9,
            image_url = $10,
            header_images = $11,
-           description = $12
+           description = $12,
+           updated_at = NOW()
        WHERE id = $13
        RETURNING *`,
       [

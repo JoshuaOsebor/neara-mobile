@@ -1,8 +1,10 @@
 import { LinearGradient } from "expo-linear-gradient";
+import { useRef } from "react";
 import {
+  Animated,
+  Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
   type StyleProp,
   type ViewStyle,
@@ -25,64 +27,91 @@ export function Button({
   variant?: ButtonVariant;
   style?: StyleProp<ViewStyle>;
 }) {
+  const pressScale = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.spring(pressScale, {
+      toValue: 0.965,
+      useNativeDriver: true,
+      speed: 60,
+      bounciness: 0,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(pressScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 40,
+      bounciness: 5,
+    }).start();
+  };
+
   return (
-    <TouchableOpacity
-      activeOpacity={0.88}
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.button,
-        variant === "secondary" && styles.secondary,
-        variant === "ghost" && styles.ghost,
-        variant === "danger" && styles.danger,
-        style,
-      ]}
-    >
-      {variant === "primary" ? (
-        <View
-          style={[styles.primaryShell, disabled && styles.primaryShellDisabled]}
-        >
-          <LinearGradient
-            colors={
-              disabled
-                ? theme.gradients.primaryButtonDisabled
-                : theme.gradients.primaryButton
-            }
-            end={{ x: 1, y: 1 }}
-            start={{ x: 0, y: 0 }}
-            style={styles.primaryFill}
+    <Animated.View style={{ transform: [{ scale: pressScale }] }}>
+      <Pressable
+        disabled={disabled}
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={({ pressed }) => [
+          styles.button,
+          variant === "secondary" && styles.secondary,
+          variant === "ghost" && styles.ghost,
+          variant === "danger" && styles.danger,
+          pressed && !disabled && styles.buttonPressed,
+          style,
+        ]}
+      >
+        {variant === "primary" ? (
+          <View
+            style={[
+              styles.primaryShell,
+              disabled && styles.primaryShellDisabled,
+            ]}
           >
-            <View style={styles.primaryHighlight} />
+            <LinearGradient
+              colors={
+                disabled
+                  ? theme.gradients.primaryButtonDisabled
+                  : theme.gradients.primaryButton
+              }
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.primaryFill}
+            >
+              <View style={styles.primaryHighlight} />
+              <Text
+                style={[
+                  styles.label,
+                  styles.primaryLabel,
+                  disabled && styles.primaryLabelDisabled,
+                ]}
+              >
+                {label}
+              </Text>
+            </LinearGradient>
+          </View>
+        ) : (
+          <View style={styles.innerFill}>
+            {variant === "secondary" ? (
+              <View style={styles.secondaryHighlight} />
+            ) : null}
             <Text
               style={[
                 styles.label,
-                styles.primaryLabel,
-                disabled && styles.primaryLabelDisabled,
+                variant === "secondary" && styles.secondaryLabel,
+                variant === "ghost" && styles.ghostLabel,
+                variant === "danger" && styles.dangerLabel,
+                disabled && styles.disabledLabel,
               ]}
             >
               {label}
             </Text>
-          </LinearGradient>
-        </View>
-      ) : (
-        <View style={styles.innerFill}>
-          {variant === "secondary" ? (
-            <View style={styles.secondaryHighlight} />
-          ) : null}
-          <Text
-            style={[
-              styles.label,
-              variant === "secondary" && styles.secondaryLabel,
-              variant === "ghost" && styles.ghostLabel,
-              variant === "danger" && styles.dangerLabel,
-              disabled && styles.disabledLabel,
-            ]}
-          >
-            {label}
-          </Text>
-        </View>
-      )}
-    </TouchableOpacity>
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -99,6 +128,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.22,
     shadowRadius: 20,
     elevation: 6,
+  },
+  buttonPressed: {
+    shadowOpacity: 0.1,
+    elevation: 2,
   },
   primaryShell: {
     width: "100%",

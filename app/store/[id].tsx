@@ -29,6 +29,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppImage, AppImageBackground } from "@/components/ui/app-image";
 import { BackPillButton } from "@/components/ui/back-pill-button";
+import { FullscreenImageGallery } from "@/components/ui/fullscreen-image-gallery";
+import { ProductImageGallery } from "@/components/ui/product-image-gallery";
 import { RemoteProductImage } from "@/components/ui/remote-product-image";
 import { SearchInput } from "@/components/ui/search-input";
 import {
@@ -38,6 +40,7 @@ import {
   SkeletonCard,
 } from "@/components/ux-state";
 import { theme } from "@/constants/theme";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
 import { prefetchImageUris } from "@/services/image-cache";
 import { buildDirectionsUrl, parseCoordinate } from "@/services/map-links";
 import { useMobileSession } from "@/services/mobile-session";
@@ -54,6 +57,7 @@ import {
   loadStoreRecord,
   toSavedStorePayload,
 } from "@/services/store-data";
+import { toFriendlyNetworkError } from "@/services/api";
 
 type StoreData = {
   id: string;
@@ -87,6 +91,7 @@ type ProductGroup = {
   category: string;
   description: string;
   image: string;
+  images: string[];
   storeId: string;
   tags: string[];
   variants: ProductVariant[];
@@ -296,12 +301,21 @@ function ProductCard({
   isOwnerView: boolean;
   onDelete: (product: ProductGroup) => void;
   onEdit: (product: ProductGroup) => void;
-  onOpenImage: (imageUrl: string) => void;
+  onOpenImage: (imageUrl: string, imageIndex: number) => void;
   product: ProductGroup;
   onAsk: (product: ProductGroup, variant?: ProductVariant) => void;
 }) {
   const [showVariants, setShowVariants] = useState(false);
   const priceSummary = buildPriceSummary(product.variants);
+  const galleryImages = useMemo(() => {
+    const ordered = product.images.filter(Boolean);
+
+    if (ordered.length > 0) {
+      return ordered;
+    }
+
+    return product.image ? [product.image] : [];
+  }, [product.image, product.images]);
   const hasVariantChoices = product.variants.length > 1;
   const primaryVariant = product.variants[0];
   const singleVariantUnitLabel =
@@ -312,19 +326,14 @@ function ProductCard({
   return (
     <View style={styles.productCard}>
       <View style={styles.productTopRow}>
-        {product.image ? (
-          <TouchableOpacity
-            activeOpacity={0.92}
-            onPress={() => onOpenImage(product.image)}
-          >
-            <RemoteProductImage
-              style={styles.productImage}
-              uri={product.image}
-            />
-          </TouchableOpacity>
-        ) : (
-          <RemoteProductImage style={styles.productImage} />
-        )}
+        <ProductImageGallery
+          images={galleryImages}
+          onImagePress={onOpenImage}
+          productId={product.id}
+          size="small"
+          showDots={true}
+          style={styles.productImageGalleryWrap}
+        />
 
         <View style={styles.productTopContent}>
           <View style={styles.productTopHeader}>
@@ -467,12 +476,16 @@ export default function StoreScreen() {
   const [isStoreLoading, setIsStoreLoading] = useState(true);
   const [isProductsLoading, setIsProductsLoading] = useState(true);
   const [storeError, setStoreError] = useState("");
+  const storeLoadingProgress = useProgressiveLoadingCopy({
+    active: isStoreLoading,
+  });
   const [productsError, setProductsError] = useState("");
   const [ownerNotice, setOwnerNotice] = useState("");
   const [deletingProductId, setDeletingProductId] = useState<string | null>(
     null,
   );
-  const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null);
+  const [expandedImageIndex, setExpandedImageIndex] = useState<number | null>(null);
+  const [expandedImageGallery, setExpandedImageGallery] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [remoteStore, setRemoteStore] = useState<StoreData | null>(null);
   const [remoteProducts, setRemoteProducts] = useState<ProductGroup[]>([]);
@@ -486,6 +499,8 @@ export default function StoreScreen() {
   const storeId = routeStoreId;
   const latestStoreLoadIdRef = useRef(0);
   const latestProductsLoadIdRef = useRef(0);
+  const hasHandledFirstProductsFocusRef = useRef(false);
+  const lastChatOpenAtRef = useRef(0);
 
   const loadStoreData = useCallback(async () => {
     const loadId = latestStoreLoadIdRef.current + 1;
@@ -500,77 +515,103 @@ export default function StoreScreen() {
 
     setIsStoreLoading(true);
     setStoreError("");
+    try {
+      const result = await loadStoreRecord(String(storeId));
 
-    const result = await loadStoreRecord(String(storeId));
+      if (latestStoreLoadIdRef.current !== loadId) {
+        return;
+      }
 
-    if (latestStoreLoadIdRef.current !== loadId) {
-      return;
-    }
+      if (!result.ok || !result.store) {
+        setStoreError(result.error || "We couldn’t load this store right now.");
+        setRemoteStore(null);
+        return;
+      }
 
-    if (!result.ok || !result.store) {
-      setStoreError(result.error || "We couldn’t load this store right now.");
-      setIsStoreLoading(false);
+      const nextStorePhotos = normalizeStorePhotos(
+        result.store.headerImages,
+        result.store.imageUrl || "",
+      );
+      const nextStore = {
+        address: result.store.address || "",
+        category: result.store.category || "",
+        description: result.store.description || "",
+        deliveryAvailable: result.store.deliveryAvailable,
+        deliveryFee: "Delivery information unavailable",
+        deliveryTime: "",
+        heroImage: nextStorePhotos[0] || "",
+        id: String(result.store.id),
+        isOpen: true,
+        latitude: result.store.latitude,
+        longitude: result.store.longitude,
+        phoneNumber: result.store.phoneNumber || "",
+        photos: nextStorePhotos,
+        storeName: result.store.storeName || "",
+      };
+
+      setRemoteStore(nextStore);
+    } catch (error) {
+      if (latestStoreLoadIdRef.current !== loadId) {
+        return;
+      }
+
       setRemoteStore(null);
-      return;
+      setStoreError(toFriendlyNetworkError(error));
+    } finally {
+      if (latestStoreLoadIdRef.current === loadId) {
+        setIsStoreLoading(false);
+      }
     }
-
-    const nextStorePhotos = normalizeStorePhotos(
-      result.store.headerImages,
-      result.store.imageUrl || "",
-    );
-    const nextStore = {
-      address: result.store.address || "",
-      category: result.store.category || "",
-      description: result.store.description || "",
-      deliveryAvailable: result.store.deliveryAvailable,
-      deliveryFee: "Delivery information unavailable",
-      deliveryTime: "",
-      heroImage: nextStorePhotos[0] || "",
-      id: String(result.store.id),
-      isOpen: true,
-      latitude: result.store.latitude,
-      longitude: result.store.longitude,
-      phoneNumber: result.store.phoneNumber || "",
-      photos: nextStorePhotos,
-      storeName: result.store.storeName || "",
-    };
-
-    setRemoteStore(nextStore);
-    setIsStoreLoading(false);
   }, [storeId]);
 
-  const loadProductsData = useCallback(async () => {
-    const loadId = latestProductsLoadIdRef.current + 1;
-    latestProductsLoadIdRef.current = loadId;
+  const loadProductsData = useCallback(
+    async (options?: { forceRefresh?: boolean }) => {
+      const loadId = latestProductsLoadIdRef.current + 1;
+      latestProductsLoadIdRef.current = loadId;
 
-    if (!storeId) {
+      if (!storeId) {
+        setProductsError("");
+        setRemoteProducts([]);
+        setIsProductsLoading(false);
+        return;
+      }
+
+      setIsProductsLoading(true);
       setProductsError("");
-      setRemoteProducts([]);
-      setIsProductsLoading(false);
-      return;
-    }
 
-    setIsProductsLoading(true);
-    setProductsError("");
+      try {
+        const result = await loadStoreProductsRecord(String(storeId), {
+          forceRefresh: Boolean(options?.forceRefresh),
+        });
 
-    const result = await loadStoreProductsRecord(String(storeId), {
-      forceRefresh: true,
-    });
+        if (latestProductsLoadIdRef.current !== loadId) {
+          return;
+        }
 
-    if (latestProductsLoadIdRef.current !== loadId) {
-      return;
-    }
+        if (!result.ok) {
+          setProductsError(
+            result.error || "We couldn’t load products right now.",
+          );
+          setRemoteProducts([]);
+          return;
+        }
 
-    if (!result.ok) {
-      setProductsError(result.error || "We couldn’t load products right now.");
-      setRemoteProducts([]);
-      setIsProductsLoading(false);
-      return;
-    }
+        setRemoteProducts(result.products);
+      } catch (error) {
+        if (latestProductsLoadIdRef.current !== loadId) {
+          return;
+        }
 
-    setRemoteProducts(result.products);
-    setIsProductsLoading(false);
-  }, [storeId]);
+        setRemoteProducts([]);
+        setProductsError(toFriendlyNetworkError(error));
+      } finally {
+        if (latestProductsLoadIdRef.current === loadId) {
+          setIsProductsLoading(false);
+        }
+      }
+    },
+    [storeId],
+  );
 
   useEffect(() => {
     void loadStoreData();
@@ -590,14 +631,23 @@ export default function StoreScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void loadProductsData();
+      if (!hasHandledFirstProductsFocusRef.current) {
+        hasHandledFirstProductsFocusRef.current = true;
+        return;
+      }
+
+      void loadProductsData({ forceRefresh: true });
     }, [loadProductsData]),
   );
 
   useEffect(() => {
+    hasHandledFirstProductsFocusRef.current = false;
+  }, [storeId]);
+
+  useEffect(() => {
     setSearchTerm("");
     setActiveFilters([]);
-    setExpandedImageUrl(null);
+    setExpandedImageIndex(null);
     setOwnerNotice("");
   }, [storeId]);
 
@@ -748,6 +798,8 @@ export default function StoreScreen() {
     session.isStoreOwner &&
     session.primaryStoreId === String(storeId) &&
     preview === "customer";
+  const canOpenStoreEdit =
+    Boolean(storeId) && (isOwnerViewingStore || session.isAdmin);
   const hasActiveProductFilters =
     activeFilters.length > 0 || searchTerm.trim().length > 0;
   const renderedProducts = filteredProducts;
@@ -768,6 +820,12 @@ export default function StoreScreen() {
     if (isOwnerViewingStore || isPreviewingOwnStore) {
       return;
     }
+
+    const now = Date.now();
+    if (now - lastChatOpenAtRef.current < 700) {
+      return;
+    }
+    lastChatOpenAtRef.current = now;
 
     const params: Record<string, string> = {};
 
@@ -910,22 +968,26 @@ export default function StoreScreen() {
     setDeletingProductId(product.id);
     setOwnerNotice("");
 
-    const result = await deleteProductWithBackend(
-      session.authToken,
-      product.id,
-    );
+    try {
+      const result = await deleteProductWithBackend(
+        session.authToken,
+        product.id,
+      );
 
-    if (!result.ok) {
-      setOwnerNotice(result.error);
+      if (!result.ok) {
+        setOwnerNotice(result.error || "We couldn't delete that product right now.");
+        return;
+      }
+
+      setRemoteProducts((current) =>
+        current.filter((item) => item.id !== product.id),
+      );
+      setOwnerNotice(result.message || "Product deleted successfully.");
+    } catch (error) {
+      setOwnerNotice(toFriendlyNetworkError(error));
+    } finally {
       setDeletingProductId(null);
-      return;
     }
-
-    setRemoteProducts((current) =>
-      current.filter((item) => item.id !== product.id),
-    );
-    setOwnerNotice(result.message || "Product deleted successfully.");
-    setDeletingProductId(null);
   };
 
   const handleSaveStoreInfo = async () => {
@@ -936,37 +998,48 @@ export default function StoreScreen() {
     setIsSavingInfo(true);
     setOwnerNotice("");
 
-    const result = await updateStoreWithBackend(
-      session.authToken,
-      String(storeId),
-      {
-        address: editAddress.trim(),
-        delivery_available: editDelivery,
-        phone_number: editContact.trim(),
-      },
-    );
-
-    if (!result.ok || !result.store) {
-      setOwnerNotice(
-        result.error || "We couldn't save your store details right now.",
+    try {
+      const result = await updateStoreWithBackend(
+        session.authToken,
+        String(storeId),
+        {
+          address: editAddress.trim(),
+          delivery_available: editDelivery,
+          phone_number: editContact.trim(),
+        },
       );
-      setIsSavingInfo(false);
-      return;
-    }
 
-    setRemoteStore((current) =>
-      current
-        ? {
-            ...current,
-            address: result.store?.address || editAddress.trim(),
-            deliveryAvailable: Boolean(result.store?.delivery_available),
-            phoneNumber: result.store?.phone_number || editContact.trim(),
-          }
-        : current,
-    );
-    setOwnerNotice(result.message || "Your store details are updated.");
-    setIsEditingInfo(false);
-    setIsSavingInfo(false);
+      if (!result.ok || !result.store) {
+        setOwnerNotice(
+          result.error || "We couldn't save your store details right now.",
+        );
+        return;
+      }
+
+      setRemoteStore((current) =>
+        current
+          ? {
+              ...current,
+              address: result.store?.address || editAddress.trim(),
+              deliveryAvailable: Boolean(result.store?.delivery_available),
+              phoneNumber: result.store?.phone_number || editContact.trim(),
+            }
+          : current,
+      );
+      setOwnerNotice(result.message || "Your store details are updated.");
+      setIsEditingInfo(false);
+    } catch (error) {
+      setOwnerNotice(toFriendlyNetworkError(error));
+    } finally {
+      setIsSavingInfo(false);
+    }
+  };
+
+  const handleOpenProductImage = (imageUrl: string, imageIndex: number) => {
+    // This will be called from ProductCard when an image is tapped
+    // We don't use imageUrl anymore, but we need it for the callback signature
+    // The actual images are passed through the state
+    setExpandedImageIndex(imageIndex);
   };
 
   useEffect(() => {
@@ -1007,12 +1080,13 @@ export default function StoreScreen() {
   useEffect(() => {
     void prefetchImageUris([
       resolvedStore.heroImage,
-      expandedImageUrl,
       ...resolvedStore.photos.slice(0, STORE_PHOTO_LIMIT),
       ...filteredProducts.slice(0, 8).map((product) => product.image),
+      ...filteredProducts
+        .slice(0, 8)
+        .flatMap((product) => product.images.slice(0, 3)),
     ]);
   }, [
-    expandedImageUrl,
     filteredProducts,
     resolvedStore.heroImage,
     resolvedStore.photos,
@@ -1045,8 +1119,23 @@ export default function StoreScreen() {
           <View style={styles.pageShell}>
             <View style={styles.topBar}>
               <BackPillButton fallbackHref="/(tabs)/home" />
-              <Text style={styles.topBarLabel}>Neara</Text>
-            </View>
+              {canOpenStoreEdit ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => router.push(`/store/edit?store=${storeId}`)}
+                  style={styles.topBarEditButton}
+                >
+                  <Text style={styles.topBarEditText}>Edit</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={styles.topBarLabel}>Neara</Text>
+              )}
+            </View>{
+                storeLoadingProgress.elapsedMs >= 18000
+                  ? "Still loading store details... network is slow."
+                  : storeLoadingProgress.message ||
+                    "Fetching store details and products."
+              }
             <LoadingCard
               message="Loading store"
               detail="Fetching store details and products."
@@ -1069,7 +1158,17 @@ export default function StoreScreen() {
           <View style={styles.pageShell}>
             <View style={styles.topBar}>
               <BackPillButton fallbackHref="/(tabs)/home" />
-              <Text style={styles.topBarLabel}>Neara</Text>
+              {canOpenStoreEdit ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => router.push(`/store/edit?store=${storeId}`)}
+                  style={styles.topBarEditButton}
+                >
+                  <Text style={styles.topBarEditText}>Edit</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={styles.topBarLabel}>Neara</Text>
+              )}
             </View>
             <ErrorCard
               title="This store is taking a moment"
@@ -1087,12 +1186,22 @@ export default function StoreScreen() {
           <View style={styles.pageShell}>
             <View style={styles.topBar}>
               <BackPillButton fallbackHref="/(tabs)/home" />
-
-              <Text style={styles.topBarLabel}>Neara</Text>
+              {canOpenStoreEdit ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => router.push(`/store/edit?store=${storeId}`)}
+                  style={styles.topBarEditButton}
+                >
+                  <Text style={styles.topBarEditText}>Edit</Text>
+                </TouchableOpacity>
+              ) : (
+                <Text style={styles.topBarLabel}>Neara</Text>
+              )}
             </View>
 
             <View style={styles.heroCard}>
               <AppImageBackground
+                cloudinaryPreset="hero"
                 contentFit="cover"
                 imageStyle={styles.heroBackgroundImage}
                 style={styles.heroBackground}
@@ -1364,34 +1473,20 @@ export default function StoreScreen() {
                   <View style={styles.photosSection}>
                     <View style={styles.photosHeader}>
                       <Text style={styles.photosLabel}>Photos</Text>
-                      {isOwnerViewingStore ? (
-                        <TouchableOpacity
-                          activeOpacity={0.85}
-                          onPress={() =>
-                            router.push(`/store/edit?store=${storeId}`)
-                          }
-                          style={styles.photosEditButton}
-                        >
-                          <Ionicons
-                            color="#D9E4FF"
-                            name="create-outline"
-                            size={14}
-                          />
-                          <Text style={styles.photosEditButtonText}>Edit</Text>
-                        </TouchableOpacity>
-                      ) : null}
                     </View>
                     <View style={styles.photoGrid}>
                       {resolvedStore.photos.length > 0 ? (
                         <>
                           <TouchableOpacity
                             activeOpacity={0.92}
-                            onPress={() =>
-                              setExpandedImageUrl(resolvedStore.photos[0])
-                            }
+                            onPress={() => {
+                              setExpandedImageGallery(resolvedStore.photos);
+                              setExpandedImageIndex(0);
+                            }}
                             style={styles.primaryPhotoCard}
                           >
                             <AppImage
+                              cloudinaryPreset="gallery"
                               contentFit="cover"
                               style={[
                                 styles.headerPhoto,
@@ -1409,10 +1504,14 @@ export default function StoreScreen() {
                                   <TouchableOpacity
                                     activeOpacity={0.92}
                                     key={`${photo}-${index + 1}`}
-                                    onPress={() => setExpandedImageUrl(photo)}
+                                    onPress={() => {
+                                      setExpandedImageGallery(resolvedStore.photos);
+                                      setExpandedImageIndex(index + 1);
+                                    }}
                                     style={styles.secondaryPhotoCard}
                                   >
                                     <AppImage
+                                      cloudinaryPreset="gallery"
                                       contentFit="cover"
                                       style={[
                                         styles.headerPhoto,
@@ -1498,17 +1597,6 @@ export default function StoreScreen() {
                       <TouchableOpacity
                         activeOpacity={0.85}
                         onPress={() =>
-                          router.push(`/store/edit?store=${storeId}`)
-                        }
-                        style={styles.ownerManageButton}
-                      >
-                        <Text style={styles.ownerManageButtonText}>
-                          Edit Store
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        activeOpacity={0.85}
-                        onPress={() =>
                           router.push(`/store/products/add?store=${storeId}`)
                         }
                         style={styles.addProductButton}
@@ -1550,28 +1638,41 @@ export default function StoreScreen() {
                     detail={productsError}
                   />
                 ) : renderedProductCount > 0 ? (
-                  renderedProducts.map((product, index) => (
-                    <ProductCard
-                      deletingProductId={deletingProductId}
-                      askDisabled={isOwnerViewingStore || isPreviewingOwnStore}
-                      isOwnerView={isOwnerViewingStore}
-                      key={`product:${product.id || product.name}:${index}`}
-                      onAsk={openChat}
-                      onDelete={handleDeleteProduct}
-                      onEdit={handleEditProduct}
-                      onOpenImage={setExpandedImageUrl}
-                      product={product}
-                    />
-                  ))
+                  renderedProducts.map((product, index) => {
+                    const galleryImages = product.images && product.images.length > 0
+                      ? product.images.filter(Boolean)
+                      : product.image
+                        ? [product.image]
+                        : [];
+
+                    return (
+                      <ProductCard
+                        deletingProductId={deletingProductId}
+                        askDisabled={isOwnerViewingStore || isPreviewingOwnStore}
+                        isOwnerView={isOwnerViewingStore}
+                        key={`product:${product.id || product.name}:${index}`}
+                        onAsk={openChat}
+                        onDelete={handleDeleteProduct}
+                        onEdit={handleEditProduct}
+                        onOpenImage={(_, imageIndex) => {
+                          setExpandedImageGallery(galleryImages);
+                          setExpandedImageIndex(imageIndex);
+                        }}
+                        product={product}
+                      />
+                    );
+                  })
                 ) : showNoMatchingProductsState ? (
                   <EmptyCard
+                    icon="🔍"
                     title="No products found"
-                    detail="Try another search."
+                    detail="Try a different search term."
                   />
                 ) : showNoProductsState ? (
                   <EmptyCard
+                    icon="🛍️"
                     title="No products yet"
-                    detail="Ask the store what is available."
+                    detail="This store hasn't listed products yet. Tap Ask to enquire."
                   />
                 ) : null}
               </View>
@@ -1580,29 +1681,6 @@ export default function StoreScreen() {
             <View style={styles.infoSection}>
               <View style={styles.infoSectionHeader}>
                 <Text style={styles.infoSectionTitle}>Details</Text>
-                {isOwnerViewingStore ? (
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    disabled={isSavingInfo}
-                    onPress={() => {
-                      if (isEditingInfo) {
-                        void handleSaveStoreInfo();
-                      } else {
-                        setOwnerNotice("");
-                        setIsEditingInfo(true);
-                      }
-                    }}
-                    style={styles.infoEditToggle}
-                  >
-                    <Text style={styles.infoEditToggleText}>
-                      {isEditingInfo
-                        ? isSavingInfo
-                          ? "Saving..."
-                          : "Done"
-                        : "Edit"}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
               </View>
 
               <InfoRow
@@ -1721,33 +1799,16 @@ export default function StoreScreen() {
 
       <Modal
         animationType="none"
-        onRequestClose={() => setExpandedImageUrl(null)}
+        onRequestClose={() => setExpandedImageIndex(null)}
         transparent
-        visible={Boolean(expandedImageUrl)}
+        visible={expandedImageIndex !== null && expandedImageGallery.length > 0}
       >
-        <View style={styles.imageModalBackdrop}>
-          <Pressable
-            onPress={() => setExpandedImageUrl(null)}
-            style={styles.imageModalBackdropPressable}
-          />
-          <View style={styles.imageModalCard}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => setExpandedImageUrl(null)}
-              style={styles.imageModalCloseButton}
-            >
-              <Ionicons color="#E8EEF8" name="close" size={20} />
-            </TouchableOpacity>
-
-            {expandedImageUrl ? (
-              <AppImage
-                contentFit="contain"
-                style={styles.imageModalImage}
-                uri={expandedImageUrl}
-              />
-            ) : null}
-          </View>
-        </View>
+        <FullscreenImageGallery
+          images={expandedImageGallery}
+          initialIndex={expandedImageIndex ?? 0}
+          onClose={() => setExpandedImageIndex(null)}
+          productId={`fullscreen-${expandedImageIndex}`}
+        />
       </Modal>
     </SafeAreaView>
   );
@@ -1782,6 +1843,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 1.2,
+    textTransform: "uppercase",
+  },
+  topBarEditButton: {
+    alignItems: "center",
+    borderColor: "rgba(255,255,255,0.10)",
+    borderRadius: 999,
+    borderWidth: 1,
+    backgroundColor: "rgba(17,24,39,0.74)",
+    justifyContent: "center",
+    minHeight: 36,
+    minWidth: 72,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  topBarEditText: {
+    color: "#D9E4FF",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 1.1,
     textTransform: "uppercase",
   },
   heroCard: {
@@ -2149,6 +2229,31 @@ const styles = StyleSheet.create({
     height: 84,
     borderRadius: 16,
     backgroundColor: "rgba(255,255,255,0.14)",
+  },
+  productImageGalleryWrap: {
+    alignItems: "center",
+    gap: 6,
+    width: 84,
+  },
+  productImageGallery: {
+    width: 84,
+  },
+  productImageDotsRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 4,
+    height: 8,
+    justifyContent: "center",
+  },
+  productImageDot: {
+    backgroundColor: "rgba(232, 238, 248, 0.4)",
+    borderRadius: 999,
+    height: 6,
+    width: 6,
+  },
+  productImageDotActive: {
+    backgroundColor: "#E8EEF8",
+    width: 14,
   },
   productImageFallback: {
     width: 84,

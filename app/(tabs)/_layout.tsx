@@ -1,6 +1,6 @@
-import { Stack } from 'expo-router';
+import { Stack } from "expo-router";
 
-import { DrawerProvider } from '@/components/navigation/drawer-provider';
+import { DrawerProvider } from "@/components/navigation/drawer-provider";
 
 export default function TabLayout() {
   return (
@@ -11,19 +11,21 @@ export default function TabLayout() {
           contentStyle: {
             backgroundColor: "transparent",
           },
-          animation: 'none',
-        }}>
+          animation: "fade",
+          animationDuration: 200,
+        }}
+      >
         <Stack.Screen
           name="home"
           options={{
-            animation: 'none',
+            animation: "fade",
           }}
         />
         <Stack.Screen name="chats" />
         <Stack.Screen
           name="search"
           options={{
-            animation: 'none',
+            animation: "fade",
           }}
         />
         <Stack.Screen name="saved" />

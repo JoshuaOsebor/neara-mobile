@@ -15,6 +15,7 @@ import { PremiumBadge } from "@/components/ui/premium-badge";
 import { ScreenCard } from "@/components/ui/screen-card";
 import { StoreOwnerBadge } from "@/components/ui/store-owner-badge";
 import { theme } from "@/constants/theme";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
 import { refreshMobileSessionFromBackend } from "@/services/auth-api";
 import { useMobileSession } from "@/services/mobile-session";
 import {
@@ -30,6 +31,9 @@ export default function ProfileTab() {
   const router = useRouter();
   const session = useMobileSession();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshProgress = useProgressiveLoadingCopy({
+    active: isRefreshing,
+  });
 
   useEffect(() => {
     if (!session.isAuthenticated) {
@@ -91,7 +95,14 @@ export default function ProfileTab() {
 
             {isRefreshing ? (
               <View style={styles.noticeCard}>
-                <Text style={styles.noticeText}>Refreshing...</Text>
+                <Text style={styles.noticeText}>
+                  {refreshProgress.elapsedMs >= 18000
+                    ? "Still refreshing... network is slow."
+                    : "Refreshing..."}
+                </Text>
+                {refreshProgress.message ? (
+                  <Text style={styles.noticeSubtext}>{refreshProgress.message}</Text>
+                ) : null}
               </View>
             ) : null}
 
@@ -240,6 +251,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     marginTop: 24,
+  noticeSubtext: {
+    color: theme.colors.mutedText,
+    fontSize: 12,
+    marginTop: 6,
+  },
     paddingHorizontal: 16,
     paddingVertical: 14,
   },

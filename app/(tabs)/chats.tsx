@@ -172,8 +172,9 @@ export default function ChatsTab() {
 
             {!isLoading && !errorMessage && conversations.length === 0 ? (
               <EmptyCard
+                icon="💬"
                 title="No conversations yet"
-                detail="Browse stores to start."
+                detail="Browse stores and tap 'Ask' to start chatting."
               />
             ) : null}
 
@@ -202,15 +203,6 @@ export default function ChatsTab() {
                         <Text numberOfLines={1} style={styles.storeName}>
                           {conversation.store_name}
                         </Text>
-                        {conversation.unread_count > 0 ? (
-                          <View style={styles.badge}>
-                            <Text style={styles.badgeText}>
-                              {conversation.unread_count > 9
-                                ? "9+"
-                                : conversation.unread_count}
-                            </Text>
-                          </View>
-                        ) : null}
                       </View>
                       <Text style={styles.timeText}>
                         {conversation.last_message_at || conversation.updated_at
@@ -390,20 +382,6 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     flexShrink: 1,
     fontSize: 14,
-    fontWeight: "700",
-  },
-  badge: {
-    alignItems: "center",
-    backgroundColor: "#2F6BFF",
-    borderRadius: 999,
-    justifyContent: "center",
-    minWidth: 20,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  badgeText: {
-    color: "#F5F7FB",
-    fontSize: 11,
     fontWeight: "700",
   },
   timeText: {

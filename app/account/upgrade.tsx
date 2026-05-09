@@ -24,6 +24,8 @@ import {
   initializeProSubscriptionWithBackend,
   verifyProSubscriptionWithBackend,
 } from "@/services/auth-api";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
+import { toFriendlyNetworkError } from "@/services/api";
 import {
   updateMobileSession,
   useMobileSession,
@@ -136,6 +138,10 @@ export default function UpgradeScreen() {
     useState(false);
   const [hasPendingReference, setHasPendingReference] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const isBusy = isSubmitting || isProcessingPendingPayment;
+  const paymentProgress = useProgressiveLoadingCopy({
+    active: isBusy,
+  });
   const isVerifyingPendingRef = useRef(false);
   const verifyPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -216,10 +222,23 @@ export default function UpgradeScreen() {
         setIsProcessingPendingPayment(true);
       }
 
-      const verifyResult = await verifyProSubscriptionWithBackend(
-        session.authToken,
-        reference,
-      );
+      let verifyResult: Awaited<
+        ReturnType<typeof verifyProSubscriptionWithBackend>
+      >;
+
+      try {
+        verifyResult = await verifyProSubscriptionWithBackend(
+          session.authToken,
+          reference,
+        );
+      } catch (error) {
+        setIsProcessingPendingPayment(false);
+        setNotice({
+          type: "error",
+          text: toFriendlyNetworkError(error),
+        });
+        return;
+      }
 
       if (verifyResult.ok) {
         setIsProcessingPendingPayment(false);
@@ -238,11 +257,24 @@ export default function UpgradeScreen() {
         errorCode === "PAY_PRO_VERIFY_NOT_FOUND";
 
       if (shouldCheckTransactionStatus) {
-        const transactionStatusResult =
-          await fetchPaymentTransactionStatusWithBackend(
-            session.authToken,
-            reference,
-          );
+        let transactionStatusResult: Awaited<
+          ReturnType<typeof fetchPaymentTransactionStatusWithBackend>
+        >;
+
+        try {
+          transactionStatusResult =
+            await fetchPaymentTransactionStatusWithBackend(
+              session.authToken,
+              reference,
+            );
+        } catch (error) {
+          setIsProcessingPendingPayment(false);
+          setNotice({
+            type: "error",
+            text: toFriendlyNetworkError(error),
+          });
+          return;
+        }
 
         if (
           transactionStatusResult.ok &&
@@ -536,138 +568,188 @@ export default function UpgradeScreen() {
                   <>
                     <TouchableOpacity
                       activeOpacity={0.85}
-                      disabled={isSubmitting || isProcessingPendingPayment}
+                      disabled={isBusy}
                       onPress={async () => {
+                        if (isBusy) {
+                          return;
+                        }
+
                         setIsSubmitting(true);
                         setNotice(null);
 
-                        if (!session.authToken) {
-                          setIsSubmitting(false);
-                          setNotice({
-                            type: "error",
-                            text: "Log in again to activate Pro.",
-                          });
-                          return;
-                        }
-
-                        const existingPendingReference =
-                          await loadPendingProReference();
-
-                        if (existingPendingReference) {
-                          setNotice({
-                            type: "error",
-                            text: "Checking your previous payment...",
-                          });
-                          await verifyPendingReference(
-                            existingPendingReference.reference,
-                            {
-                              startedAt: existingPendingReference.createdAt,
-                            },
-                          );
-                          setIsSubmitting(false);
-                          return;
-                        }
-
-                        const callbackUrl = Linking.createURL(
-                          "/account/upgrade",
-                          {
-                            queryParams: { payment_flow: "pro" },
-                          },
-                        );
-
-                        const initResult =
-                          await initializeProSubscriptionWithBackend(
-                            session.authToken,
-                            {
-                              callbackUrl,
-                            },
-                          );
-
-                        if (!initResult.ok) {
-                          setIsSubmitting(false);
-
-                          if (initResult.code === "PAY_PRO_ALREADY_ACTIVE") {
-                            router.replace("/(tabs)/home");
+                        try {
+                          if (!session.authToken) {
+                            setNotice({
+                              type: "error",
+                              text: "Log in again to activate Pro.",
+                            });
+                            return;
                           }
 
+                          const existingPendingReference =
+                            await loadPendingProReference();
+
+                          if (existingPendingReference) {
+                            setNotice({
+                              type: "error",
+                              text: "Checking your previous payment...",
+                            });
+                            await verifyPendingReference(
+                              existingPendingReference.reference,
+                              {
+                                startedAt: existingPendingReference.createdAt,
+                              },
+                            );
+                            return;
+                          }
+
+                          const callbackUrl = Linking.createURL(
+                            "/account/upgrade",
+                            {
+                              queryParams: { payment_flow: "pro" },
+                            },
+                          );
+
+                          const initResult =
+                            await initializeProSubscriptionWithBackend(
+                              session.authToken,
+                              {
+                                callbackUrl,
+                              },
+                            );
+
+                          if (__DEV__) {
+                            console.log(
+                              "[paystack][frontend][pro-upgrade] initResult:",
+                              initResult,
+                            );
+                          }
+
+                          if (!initResult.ok) {
+                            if (initResult.code === "PAY_PRO_ALREADY_ACTIVE") {
+                              router.replace("/(tabs)/home");
+                            }
+
+                            setNotice({
+                              type: "error",
+                              text: initResult.error,
+                            });
+                            return;
+                          }
+
+                          if (!initResult.authorizationUrl) {
+                            setNotice({
+                              type: "error",
+                              text: "No checkout URL was returned by the payment service.",
+                            });
+                            return;
+                          }
+
+                          await savePendingProReference(initResult.reference);
+                          setHasPendingReference(true);
+
+                          if (__DEV__) {
+                            console.log(
+                              "[paystack][frontend][pro-upgrade] authorization_url exists, calling Linking.openURL:",
+                              initResult.authorizationUrl,
+                            );
+                          }
+
+                          try {
+                            await Linking.openURL(initResult.authorizationUrl);
+
+                            if (__DEV__) {
+                              console.log(
+                                "[paystack][frontend][pro-upgrade] Linking.openURL success",
+                              );
+                            }
+                            return;
+                          } catch (linkingError) {
+                            if (__DEV__) {
+                              console.log(
+                                "[paystack][frontend][pro-upgrade] Linking.openURL failed, falling back to WebBrowser.openBrowserAsync:",
+                                linkingError,
+                              );
+                            }
+                          }
+
+                          await WebBrowser.openBrowserAsync(
+                            initResult.authorizationUrl,
+                          );
+
+                          await verifyPendingReference(initResult.reference, {
+                            startedAt: Date.now(),
+                          });
+                        } catch (error) {
                           setNotice({
                             type: "error",
-                            text: initResult.error,
+                            text: toFriendlyNetworkError(error),
                           });
-                          return;
-                        }
-
-                        if (!initResult.authorizationUrl) {
+                        } finally {
                           setIsSubmitting(false);
-                          setNotice({
-                            type: "error",
-                            text: "No checkout URL was returned by the payment service.",
-                          });
-                          return;
                         }
-
-                        await savePendingProReference(initResult.reference);
-                        setHasPendingReference(true);
-
-                        const browserResult = await WebBrowser.openBrowserAsync(
-                          initResult.authorizationUrl,
-                        );
-
-                        if (browserResult.type === "cancel") {
-                          setNotice({
-                            type: "error",
-                            text: "We couldn't confirm this payment yet. Tap Confirm payment.",
-                          });
-                        }
-
-                        await verifyPendingReference(initResult.reference, {
-                          startedAt: Date.now(),
-                        });
-                        setIsSubmitting(false);
                       }}
                       style={styles.accentCta}
                     >
                       <Text style={styles.accentCtaText}>
-                        {isSubmitting || isProcessingPendingPayment
-                          ? "Checking payment..."
+                        {isBusy
+                          ? paymentProgress.elapsedMs >= 18000
+                            ? "Finalizing payment..."
+                            : "Checking payment..."
                           : "Unlock Chat"}
                       </Text>
                     </TouchableOpacity>
 
+                    {isBusy && paymentProgress.message ? (
+                      <Text style={styles.noticeText}>{paymentProgress.message}</Text>
+                    ) : null}
+
                     {hasPendingReference ? (
                       <TouchableOpacity
                         activeOpacity={0.85}
-                        disabled={isSubmitting}
+                        disabled={isBusy}
                         onPress={async () => {
-                          if (!session.authToken) {
-                            setNotice({
-                              type: "error",
-                              text: "Log in again to confirm payment.",
-                            });
+                          if (isBusy) {
                             return;
                           }
 
                           setIsSubmitting(true);
-                          const pendingReference =
-                            await refreshPendingReferenceState();
 
-                          if (!pendingReference) {
-                            setIsSubmitting(false);
+                          try {
+                            if (!session.authToken) {
+                              setNotice({
+                                type: "error",
+                                text: "Log in again to confirm payment.",
+                              });
+                              return;
+                            }
+
+                            const pendingReference =
+                              await refreshPendingReferenceState();
+
+                            if (!pendingReference) {
+                              setNotice({
+                                type: "error",
+                                text: "No pending payment was found.",
+                              });
+                              return;
+                            }
+
+                            await verifyPendingReference(
+                              pendingReference.reference,
+                              {
+                                forceSingleCheck: true,
+                                startedAt: pendingReference.createdAt,
+                              },
+                            );
+                          } catch (error) {
                             setNotice({
                               type: "error",
-                              text: "No pending payment was found.",
+                              text: toFriendlyNetworkError(error),
                             });
-                            return;
+                          } finally {
+                            setIsSubmitting(false);
                           }
-
-                          await verifyPendingReference(
-                            pendingReference.reference,
-                            {
-                              forceSingleCheck: true,
-                              startedAt: pendingReference.createdAt,
-                            },
-                          );
-                          setIsSubmitting(false);
                         }}
                         style={styles.secondaryCta}
                       >

@@ -1,5 +1,6 @@
 import { memo } from "react";
 import {
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -53,10 +54,13 @@ function SavedStoreCardComponent({
 
   return (
     <View style={styles.card}>
-      <TouchableOpacity
-        activeOpacity={0.88}
+      <Pressable
         onPress={onOpen}
-        style={[styles.linkRow, isNarrowScreen ? styles.linkRowNarrow : null]}
+        style={({ pressed }) => [
+          styles.linkRow,
+          isNarrowScreen ? styles.linkRowNarrow : null,
+          pressed && styles.linkRowPressed,
+        ]}
       >
         <View
           style={[
@@ -66,6 +70,7 @@ function SavedStoreCardComponent({
         >
           {store.image_url ? (
             <AppImage
+              cloudinaryPreset="storeCard"
               contentFit="cover"
               style={styles.storeImage}
               uri={store.image_url}
@@ -98,7 +103,7 @@ function SavedStoreCardComponent({
             {formatStoreArea(store.address)}
           </Text>
         </View>
-      </TouchableOpacity>
+      </Pressable>
 
       <TouchableOpacity
         activeOpacity={0.85}
@@ -132,6 +137,9 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     flexWrap: "wrap",
     gap: 10,
+  },
+  linkRowPressed: {
+    opacity: 0.75,
   },
   imageWrap: {
     alignSelf: "flex-start",

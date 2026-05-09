@@ -1,8 +1,10 @@
 import { useRouter, type Href } from "expo-router";
+import { useRef } from "react";
 import {
+  Animated,
+  Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -22,28 +24,55 @@ export function BackPillButton({
   style?: StyleProp<ViewStyle>;
 }) {
   const router = useRouter();
+  const pressScale = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    Animated.spring(pressScale, {
+      toValue: 0.95,
+      useNativeDriver: true,
+      speed: 60,
+      bounciness: 0,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(pressScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 40,
+      bounciness: 6,
+    }).start();
+  };
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.85}
-      onPress={() => {
-        if (navigationMode === "replaceFallback") {
-          router.replace(fallbackHref);
-          return;
-        }
-
-        navigateBackOrFallback(router, fallbackHref);
-      }}
-      style={[styles.button, style]}
+    <Animated.View
+      style={[{ alignSelf: "flex-start", transform: [{ scale: pressScale }] }]}
     >
-      <Text style={styles.text}>← {label}</Text>
-    </TouchableOpacity>
+      <Pressable
+        onPress={() => {
+          if (navigationMode === "replaceFallback") {
+            router.replace(fallbackHref);
+            return;
+          }
+
+          navigateBackOrFallback(router, fallbackHref);
+        }}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={({ pressed }) => [
+          styles.button,
+          pressed && styles.pressed,
+          style,
+        ]}
+      >
+        <Text style={styles.text}>← {label}</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    alignSelf: "flex-start",
     backgroundColor: theme.button.secondaryBackground,
     borderColor: theme.colors.borderStrong,
     borderRadius: theme.radius.button,
@@ -54,6 +83,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     ...theme.shadows.soft,
+  },
+  pressed: {
+    opacity: 0.82,
   },
   text: {
     color: theme.colors.text,

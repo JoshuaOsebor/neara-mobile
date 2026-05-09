@@ -2,6 +2,11 @@ const express = require("express");
 const pool = require("../config/db");
 const authMiddleware = require("../middleware/authMiddleware");
 const {
+  PUSH_EVENT_TYPES,
+  sendPushEventToUser,
+} = require("../services/notifications");
+const { emitChatMessageEvent } = require("../services/socket-server");
+const {
   logRouteFailure,
   logRouteHit,
   logRouteSuccess,
@@ -12,6 +17,21 @@ const {
 const router = express.Router();
 const FREE_CHAT_MESSAGE_LIMIT = 2;
 const FREE_CHAT_LIMIT_MESSAGE = "You’ve reached your free message limit";
+
+router.use((req, res, next) => {
+  // Prevent stale unread data: chat endpoints should always be served fresh.
+  delete req.headers["if-none-match"];
+  delete req.headers["if-modified-since"];
+
+  res.set(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, proxy-revalidate",
+  );
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
+  res.set("Surrogate-Control", "no-store");
+  next();
+});
 
 function parseInteger(value) {
   const parsed = Number.parseInt(String(value || ""), 10);
@@ -80,6 +100,10 @@ function countUnreadMessagesForViewer(messages, viewerId, readAtValue) {
   const readAt = readAtValue ? new Date(readAtValue).getTime() : null;
 
   return messages.reduce((count, message) => {
+    if (Number(message.sender_id) === Number(viewerId)) {
+      return count;
+    }
+
     if (Number(message.receiver_id) !== Number(viewerId)) {
       return count;
     }
@@ -319,6 +343,56 @@ function buildChatSendPayloadLog({
   };
 }
 
+function queueChatPushNotification({
+  conversationId,
+  receiverId,
+  storeId,
+  storeName,
+}) {
+  const normalizedReceiverId = Number(receiverId);
+  const normalizedConversationId = Number(conversationId);
+  const normalizedStoreId = Number(storeId);
+  const readableStoreName = String(storeName || "").trim() || "this store";
+
+  if (
+    !Number.isInteger(normalizedReceiverId) ||
+    normalizedReceiverId <= 0 ||
+    !Number.isInteger(normalizedConversationId) ||
+    normalizedConversationId <= 0 ||
+    !Number.isInteger(normalizedStoreId) ||
+    normalizedStoreId <= 0
+  ) {
+    return;
+  }
+
+  setImmediate(async () => {
+    const notificationClient = await pool.connect();
+
+    try {
+      await sendPushEventToUser(notificationClient, {
+        body: `You have a new message from ${readableStoreName}`,
+        data: {
+          conversation_id: normalizedConversationId,
+          path: `/chat/${normalizedStoreId}?conversationId=${normalizedConversationId}`,
+          store_id: normalizedStoreId,
+        },
+        eventType: PUSH_EVENT_TYPES.CHAT_MESSAGE,
+        title: "New message",
+        userId: normalizedReceiverId,
+      });
+    } catch (error) {
+      console.warn("[notifications/chat] delivery failed", {
+        conversationId: normalizedConversationId,
+        receiverId: normalizedReceiverId,
+        storeId: normalizedStoreId,
+        error: error?.message || String(error),
+      });
+    } finally {
+      notificationClient.release();
+    }
+  });
+}
+
 async function getConversationDetailForViewer(
   client,
   conversationId,
@@ -416,6 +490,7 @@ router.get("/", authMiddleware, async (req, res) => {
             FROM messages unread
             WHERE unread.conversation_id = c.id
               AND unread.receiver_id = $1
+              AND unread.sender_id <> $1
               AND (
                 (
                   $2 = 'owner'
@@ -744,6 +819,22 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
     await client.query("COMMIT");
     transactionOpen = false;
 
+    emitChatMessageEvent({
+      conversationId,
+      createdAt: message.created_at,
+      message: message.text,
+      messageId: message.id,
+      receiverId,
+      senderId: viewerId,
+      storeId,
+    });
+    queueChatPushNotification({
+      conversationId,
+      receiverId,
+      storeId,
+      storeName: store.store_name,
+    });
+
     const detail = await getConversationDetailForViewer(
       client,
       conversationId,
@@ -943,6 +1034,22 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
 
     await client.query("COMMIT");
     transactionOpen = false;
+
+    emitChatMessageEvent({
+      conversationId,
+      createdAt: message.created_at,
+      message: message.text,
+      messageId: message.id,
+      receiverId,
+      senderId: viewerId,
+      storeId: conversation.store_id,
+    });
+    queueChatPushNotification({
+      conversationId,
+      receiverId,
+      storeId: conversation.store_id,
+      storeName: conversation.store_name,
+    });
 
     const detail = await getConversationDetailForViewer(
       client,

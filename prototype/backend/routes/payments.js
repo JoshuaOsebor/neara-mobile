@@ -8,6 +8,10 @@ const {
   initializeSubscriptionCheckout,
   verifySubscriptionPayment,
 } = require("../services/payment-provider");
+const {
+  PUSH_EVENT_TYPES,
+  sendPushEventToUser,
+} = require("../services/notifications");
 const { invalidatePublicReadCaches } = require("../utils/publicRouteCaches");
 const { checkAndExpireProSubscription } = require("../utils/subscriptionUtils");
 
@@ -57,9 +61,24 @@ const ERROR_CODES = {
 };
 
 const STRICT_EXPECTED_CURRENCY = "NGN";
+const SHOULD_LOG_PAYSTACK_DEBUG = process.env.NODE_ENV !== "production";
 
-function sendPaymentError(res, status, code, message) {
-  return res.status(status).json({ code, message });
+function sendPaymentError(res, status, code, message, options = {}) {
+  const resolvedStatus = String(options?.paymentStatus || "")
+    .trim()
+    .toLowerCase();
+  const paymentStatus =
+    resolvedStatus ||
+    (String(code || "").includes("_PENDING") ? "pending" : "failed");
+
+  return res.status(status).json({
+    code,
+    data: options?.data ?? null,
+    message,
+    payment_status: paymentStatus,
+    status: paymentStatus,
+    success: false,
+  });
 }
 
 function isValidReference(reference) {
@@ -156,8 +175,8 @@ function normalizeAmountKobo(value) {
 function getExpectedAmountKobo(kind = "pro") {
   const source =
     kind === "store"
-      ? payment.storeAmountKobo ?? payment.amountKobo
-      : payment.proAmountKobo ?? payment.amountKobo;
+      ? (payment.storeAmountKobo ?? payment.amountKobo)
+      : (payment.proAmountKobo ?? payment.amountKobo);
 
   return normalizeAmountKobo(source);
 }
@@ -165,8 +184,8 @@ function getExpectedAmountKobo(kind = "pro") {
 function getExpectedCurrency(kind = "pro") {
   const source =
     kind === "store"
-      ? payment.storeCurrency ?? payment.currency
-      : payment.proCurrency ?? payment.currency;
+      ? (payment.storeCurrency ?? payment.currency)
+      : (payment.proCurrency ?? payment.currency);
 
   return normalizeCurrency(source || STRICT_EXPECTED_CURRENCY);
 }
@@ -318,6 +337,48 @@ function buildPaystackAuditContext({
     paystack_reference: String(reference || "").trim() || null,
     paystack_requested_amount_kobo: normalizeAmountKobo(requestedAmount),
   };
+}
+
+function queueStoreActivationPushNotification({ storeId, userId }) {
+  const normalizedUserId = Number(userId);
+  const normalizedStoreId = Number(storeId);
+
+  if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) {
+    return;
+  }
+
+  const targetPath =
+    Number.isInteger(normalizedStoreId) && normalizedStoreId > 0
+      ? `/store/${normalizedStoreId}`
+      : "/(tabs)/home";
+
+  setImmediate(async () => {
+    const notificationClient = await pool.connect();
+
+    try {
+      await sendPushEventToUser(notificationClient, {
+        body: "Your store is now active",
+        data: {
+          path: targetPath,
+          store_id:
+            Number.isInteger(normalizedStoreId) && normalizedStoreId > 0
+              ? normalizedStoreId
+              : null,
+        },
+        eventType: PUSH_EVENT_TYPES.STORE_SETUP_COMPLETE,
+        title: "Payment successful",
+        userId: normalizedUserId,
+      });
+    } catch (error) {
+      console.warn("[notifications/payment] delivery failed", {
+        storeId: normalizedStoreId,
+        userId: normalizedUserId,
+        error: error?.message || String(error),
+      });
+    } finally {
+      notificationClient.release();
+    }
+  });
 }
 
 async function markTransactionInvalid(
@@ -583,6 +644,99 @@ async function reconcileProActivation(client, options) {
   };
 }
 
+async function reconcileStoreActivation(client, options) {
+  const reference = String(options?.reference || "").trim();
+
+  if (!isValidReference(reference)) {
+    return null;
+  }
+
+  let paymentRow = options?.paymentRow || null;
+
+  if (!paymentRow) {
+    const lockResult = await client.query(
+      `SELECT *
+       FROM payment_transactions
+       WHERE reference = $1
+       LIMIT 1
+       FOR UPDATE`,
+      [reference],
+    );
+
+    if (lockResult.rows.length === 0) {
+      return null;
+    }
+
+    paymentRow = lockResult.rows[0];
+  }
+
+  if (!isStorePurpose(paymentRow.purpose)) {
+    return {
+      activatedNow: false,
+      paymentRow,
+      status: "ignored",
+      store: null,
+      userId: Number(paymentRow.user_id) || null,
+    };
+  }
+
+  const existingStoreId = Number(paymentRow.store_id);
+
+  if (paymentRow.status === "paid") {
+    let existingStore = null;
+
+    if (Number.isInteger(existingStoreId) && existingStoreId > 0) {
+      const existingStoreResult = await client.query(
+        `SELECT id, subscription_status, subscription_expires_at
+         FROM stores
+         WHERE id = $1
+         LIMIT 1`,
+        [existingStoreId],
+      );
+      existingStore = existingStoreResult.rows[0] || null;
+    }
+
+    return {
+      activatedNow: false,
+      paymentRow,
+      status: "paid",
+      store: existingStore,
+      userId: Number(paymentRow.user_id) || null,
+    };
+  }
+
+  const paidUpdateResult = await client.query(
+    `UPDATE payment_transactions
+     SET status = 'paid',
+         provider_reference = COALESCE($2, provider_reference, reference),
+         paid_at = COALESCE($3, paid_at, NOW()),
+         verified_at = NOW(),
+         metadata = COALESCE(metadata, '{}'::jsonb) || $4::jsonb,
+         updated_at = NOW()
+     WHERE reference = $1`,
+    [
+      reference,
+      options?.providerReference || paymentRow.provider_reference || reference,
+      options?.paidAt || paymentRow.paid_at || null,
+      options?.metadata || {},
+    ],
+  );
+
+  const storeId = Number(paymentRow.store_id);
+  const store =
+    Number.isInteger(storeId) && storeId > 0
+      ? await activateStoreSubscription(client, storeId)
+      : null;
+
+  return {
+    activatedNow: paidUpdateResult.rowCount > 0,
+    paymentRow,
+    status: "paid",
+    store,
+    userId: Number(paymentRow.user_id) || null,
+  };
+}
+
 router.get("/config", authMiddleware, async (req, res) => {
   return res.json({
     amount_kobo: getExpectedAmountKobo("pro"),
@@ -649,6 +803,16 @@ router.post("/subscriptions/initialize", authMiddleware, async (req, res) => {
     }
 
     const reference = buildProReference(userId);
+
+    if (SHOULD_LOG_PAYSTACK_DEBUG) {
+      console.log("[paystack][route][pro-init] user_id:", userId);
+      console.log("[paystack][route][pro-init] reference:", reference);
+      console.log(
+        "[paystack][route][pro-init] requested_callback_url:",
+        requestedCallbackUrl,
+      );
+    }
+
     const checkout = await initializeSubscriptionCheckout({
       amountKobo: getExpectedAmountKobo("pro"),
       callbackUrl: isValidCallbackUrl(requestedCallbackUrl)
@@ -666,6 +830,14 @@ router.post("/subscriptions/initialize", authMiddleware, async (req, res) => {
       name: user.name,
       reference,
     });
+
+    if (SHOULD_LOG_PAYSTACK_DEBUG) {
+      console.log("[paystack][route][pro-init] checkout response:", checkout);
+      console.log(
+        "[paystack][route][pro-init] returning authorization_url:",
+        Boolean(checkout.checkout_url),
+      );
+    }
 
     await client.query(
       `
@@ -830,8 +1002,7 @@ router.post("/subscriptions/verify", authMiddleware, async (req, res) => {
         subscription: {
           amount_kobo:
             currentSubscription?.amount_kobo || Number(paymentRow.amount_kobo),
-          currency:
-            currentSubscription?.currency || getExpectedCurrency("pro"),
+          currency: currentSubscription?.currency || getExpectedCurrency("pro"),
           provider: currentSubscription?.provider || payment.provider,
           reference,
           status:
@@ -983,8 +1154,7 @@ router.post("/subscriptions/verify", authMiddleware, async (req, res) => {
           amount_kobo:
             currentSubscription?.amount_kobo ||
             Number(getExpectedAmountKobo("pro")),
-          currency:
-            currentSubscription?.currency || getExpectedCurrency("pro"),
+          currency: currentSubscription?.currency || getExpectedCurrency("pro"),
           provider: currentSubscription?.provider || verified.provider,
           reference,
           status:
@@ -1358,9 +1528,11 @@ router.post("/webhooks/paystack", async (req, res) => {
   }
 
   const client = await pool.connect();
+  let transactionOpen = false;
 
   try {
     await client.query("BEGIN");
+    transactionOpen = true;
 
     const lockResult = await client.query(
       `SELECT *
@@ -1373,6 +1545,7 @@ router.post("/webhooks/paystack", async (req, res) => {
 
     if (lockResult.rows.length === 0) {
       await client.query("COMMIT");
+      transactionOpen = false;
       return res.status(200).json({
         acknowledged: true,
         message: "Webhook reference not found.",
@@ -1387,6 +1560,7 @@ router.post("/webhooks/paystack", async (req, res) => {
         .toLowerCase() === "paid"
     ) {
       await client.query("COMMIT");
+      transactionOpen = false;
       return res.status(200).json({
         acknowledged: true,
         message: "Webhook already processed.",
@@ -1421,6 +1595,7 @@ router.post("/webhooks/paystack", async (req, res) => {
 
     if (!isProPayment && !isStorePayment) {
       await client.query("COMMIT");
+      transactionOpen = false;
       return res.status(200).json({
         acknowledged: true,
         message: "Webhook purpose ignored.",
@@ -1453,6 +1628,7 @@ router.post("/webhooks/paystack", async (req, res) => {
       });
 
       await client.query("COMMIT");
+      transactionOpen = false;
 
       return res.status(200).json({
         acknowledged: true,
@@ -1471,12 +1647,28 @@ router.post("/webhooks/paystack", async (req, res) => {
         providerReference: data.reference || reference,
         reference,
       });
+    } else if (isStorePayment) {
+      reconciled = await reconcileStoreActivation(client, {
+        metadata: data,
+        paidAt: data.paid_at || new Date().toISOString(),
+        paymentRow,
+        providerReference: data.reference || reference,
+        reference,
+      });
     }
 
     await client.query("COMMIT");
+    transactionOpen = false;
 
     if (reconciled?.status === "paid") {
       invalidatePublicReadCaches();
+
+      if (reconciled.activatedNow) {
+        queueStoreActivationPushNotification({
+          storeId: reconciled.store?.id || reconciled.paymentRow?.store_id,
+          userId: reconciled.userId,
+        });
+      }
     }
 
     return res.status(200).json({
@@ -1484,7 +1676,14 @@ router.post("/webhooks/paystack", async (req, res) => {
       message: "Webhook processed.",
     });
   } catch {
-    await client.query("ROLLBACK");
+    if (transactionOpen) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        console.error("PAYSTACK WEBHOOK ROLLBACK ERROR:", rollbackError);
+      }
+    }
+
     return res.status(500).json({
       code: ERROR_CODES.PRO_VERIFY_UNAVAILABLE,
       message: "Webhook processing failed.",
@@ -1590,6 +1789,22 @@ router.post(
       const reference = store
         ? buildStoreReference(store.id, mode)
         : `store_init_new_${userId}_${Date.now()}`;
+
+      if (SHOULD_LOG_PAYSTACK_DEBUG) {
+        console.log("[paystack][route][store-init] user_id:", userId);
+        console.log(
+          "[paystack][route][store-init] store_id:",
+          store ? store.id : null,
+        );
+        console.log("[paystack][route][store-init] mode:", mode);
+        console.log("[paystack][route][store-init] purpose:", purpose);
+        console.log("[paystack][route][store-init] reference:", reference);
+        console.log(
+          "[paystack][route][store-init] requested_callback_url:",
+          requestedCallbackUrl,
+        );
+      }
+
       const checkout = await initializeSubscriptionCheckout({
         amountKobo: getExpectedAmountKobo("store"),
         callbackUrl: isValidCallbackUrl(requestedCallbackUrl)
@@ -1612,6 +1827,17 @@ router.post(
         reference,
         temporaryErrorCode: "PAY_STORE_INIT_TEMPORARY_ISSUE",
       });
+
+      if (SHOULD_LOG_PAYSTACK_DEBUG) {
+        console.log(
+          "[paystack][route][store-init] checkout response:",
+          checkout,
+        );
+        console.log(
+          "[paystack][route][store-init] returning authorization_url:",
+          Boolean(checkout.checkout_url),
+        );
+      }
 
       await client.query(
         `INSERT INTO payment_transactions (
@@ -1700,6 +1926,11 @@ router.post(
 router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
   const userId = Number(req.user?.id);
   const reference = String(req.body?.reference || "").trim();
+
+  if (SHOULD_LOG_PAYSTACK_DEBUG) {
+    console.log("[paystack][route][store-verify] reference:", reference);
+    console.log("[paystack][route][store-verify] user_id:", userId);
+  }
 
   if (!Number.isInteger(userId)) {
     return sendPaymentError(
@@ -1790,12 +2021,27 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
 
     if (paymentRow.status === "paid") {
       return res.status(200).json({
+        data: {
+          payment_status: "paid",
+          provider: paymentRow.provider || payment.provider,
+          purpose: paymentRow.purpose,
+          reference,
+          requires_store_setup: !store,
+          store: store
+            ? {
+                id: store.id,
+                subscription_expires_at: store.subscription_expires_at,
+                subscription_status: store.subscription_status,
+              }
+            : null,
+        },
         message: "Store payment already confirmed.",
         payment_status: "paid",
         provider: paymentRow.provider || payment.provider,
         purpose: paymentRow.purpose,
         reference,
         requires_store_setup: !store,
+        status: "success",
         store: store
           ? {
               id: store.id,
@@ -1803,6 +2049,7 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
               subscription_status: store.subscription_status,
             }
           : null,
+        success: true,
       });
     }
 
@@ -1810,6 +2057,22 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
       temporaryErrorCode: "PAY_STORE_VERIFY_TEMPORARY_ISSUE",
       unavailableErrorCode: "PAY_STORE_VERIFY_UNAVAILABLE",
     });
+
+    if (SHOULD_LOG_PAYSTACK_DEBUG) {
+      console.log(
+        "[paystack][route][store-verify] paystack status:",
+        verified.raw?.status || verified.status,
+      );
+      console.log(
+        "[paystack][route][store-verify] amount returned:",
+        verified.amount_kobo,
+      );
+      console.log(
+        "[paystack][route][store-verify] backend verification result:",
+        verified.status,
+      );
+    }
+
     const expectedAmountKobo = getExpectedAmountKobo("store");
     const expectedCurrency = getExpectedCurrency("store");
     const storeAuditContext = buildPaystackAuditContext({
@@ -1833,6 +2096,13 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
     });
 
     if (verified.status === "pending") {
+      if (SHOULD_LOG_PAYSTACK_DEBUG) {
+        console.log(
+          "[paystack][route][store-verify] redirect decision:",
+          "stay_on_payment",
+        );
+      }
+
       console.info("[payments][store-verify][route-decision]", {
         activation_result: "pending",
         purpose: paymentRow.purpose,
@@ -1843,6 +2113,9 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
         422,
         ERROR_CODES.STORE_VERIFY_PENDING,
         "Your payment is still processing.",
+        {
+          paymentStatus: "pending",
+        },
       );
     }
 
@@ -1861,6 +2134,13 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
         purpose: paymentRow.purpose,
         reference,
       });
+
+      if (SHOULD_LOG_PAYSTACK_DEBUG) {
+        console.log(
+          "[paystack][route][store-verify] redirect decision:",
+          "stay_on_payment",
+        );
+      }
 
       return sendPaymentError(
         res,
@@ -1894,6 +2174,13 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
         reason: storeValidation.reason,
         validationDetails: storeValidation.details,
       });
+
+      if (SHOULD_LOG_PAYSTACK_DEBUG) {
+        console.log(
+          "[paystack][route][store-verify] redirect decision:",
+          "stay_on_payment",
+        );
+      }
 
       const validationFailure = buildValidationFailureResponse(
         "store",
@@ -1991,6 +2278,13 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
     await client.query("COMMIT");
     transactionOpen = false;
 
+    if (paidUpdateResult.rowCount > 0) {
+      queueStoreActivationPushNotification({
+        storeId: nextStore?.id,
+        userId,
+      });
+    }
+
     invalidatePublicReadCaches();
 
     console.info("[payments][store-verify][route-decision]", {
@@ -2001,7 +2295,34 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
       store_id: nextStore?.id || null,
     });
 
+    if (SHOULD_LOG_PAYSTACK_DEBUG) {
+      console.log(
+        "[paystack][route][store-verify] redirect decision:",
+        requiresStoreSetup
+          ? nextStore?.id
+            ? `/store/edit?store=${nextStore.id}&setup=1`
+            : "/store/edit?setup=1"
+          : nextStore?.id
+            ? `/store/${nextStore.id}`
+            : "/(tabs)/home",
+      );
+    }
+
     return res.status(200).json({
+      data: {
+        payment_status: "paid",
+        provider: verified.provider,
+        purpose: paymentRow.purpose,
+        reference,
+        requires_store_setup: requiresStoreSetup,
+        store: nextStore
+          ? {
+              id: nextStore.id,
+              subscription_expires_at: nextStore.subscription_expires_at,
+              subscription_status: nextStore.subscription_status,
+            }
+          : null,
+      },
       message: requiresStoreSetup
         ? "Store subscription activated. Please complete your store setup."
         : "Store subscription activated.",
@@ -2010,6 +2331,7 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
       purpose: paymentRow.purpose,
       reference,
       requires_store_setup: requiresStoreSetup,
+      status: "success",
       store: nextStore
         ? {
             id: nextStore.id,
@@ -2017,6 +2339,7 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
             subscription_status: nextStore.subscription_status,
           }
         : null,
+      success: true,
     });
   } catch (error) {
     if (transactionOpen) {

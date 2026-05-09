@@ -7,6 +7,11 @@ import {
 import { memo, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 
+import {
+  getCloudinaryOptimizedUrl,
+  type CloudinaryImagePreset,
+} from "@/components/ui/cloudinary-image";
+
 const DEFAULT_PLACEHOLDER_HASH = "L6PZfSi_.AyE_3t7t7R**0o#DgR4";
 
 function normalizeImageUri(uri?: string | null) {
@@ -18,24 +23,31 @@ function isCacheableRemoteUri(uri: string) {
   return /^https?:\/\//i.test(uri);
 }
 
-function buildImageSource(uri?: string | null) {
+function buildImageSource(
+  uri?: string | null,
+  cloudinaryPreset?: CloudinaryImagePreset,
+) {
   const normalizedUri = normalizeImageUri(uri);
 
   if (!normalizedUri) {
     return null;
   }
 
-  if (isCacheableRemoteUri(normalizedUri)) {
+  const resolvedUri =
+    getCloudinaryOptimizedUrl(normalizedUri, cloudinaryPreset) || normalizedUri;
+
+  if (isCacheableRemoteUri(resolvedUri)) {
     return {
-      cacheKey: normalizedUri,
-      uri: normalizedUri,
+      cacheKey: resolvedUri,
+      uri: resolvedUri,
     };
   }
 
-  return normalizedUri;
+  return resolvedUri;
 }
 
 type AppImageProps = Omit<ExpoImageProps, "placeholder" | "source"> & {
+  cloudinaryPreset?: CloudinaryImagePreset;
   fallbackBackgroundColor?: string;
   fallbackSource?: number;
   placeholder?: ExpoImageProps["placeholder"];
@@ -44,6 +56,7 @@ type AppImageProps = Omit<ExpoImageProps, "placeholder" | "source"> & {
 
 function AppImageComponent({
   cachePolicy,
+  cloudinaryPreset,
   contentFit = "cover",
   fallbackBackgroundColor = "rgba(255,255,255,0.05)",
   fallbackSource,
@@ -66,12 +79,18 @@ function AppImageComponent({
       return fallbackSource ?? null;
     }
 
-    return buildImageSource(normalizedUri) ?? fallbackSource ?? null;
-  }, [fallbackSource, hasError, normalizedUri]);
+    return (
+      buildImageSource(normalizedUri, cloudinaryPreset) ??
+      fallbackSource ??
+      null
+    );
+  }, [cloudinaryPreset, fallbackSource, hasError, normalizedUri]);
 
   if (!source) {
     return (
-      <View style={[props.style, { backgroundColor: fallbackBackgroundColor }]} />
+      <View
+        style={[props.style, { backgroundColor: fallbackBackgroundColor }]}
+      />
     );
   }
 
@@ -88,7 +107,7 @@ function AppImageComponent({
       placeholderContentFit={placeholderContentFit ?? contentFit}
       recyclingKey={props.recyclingKey ?? normalizedUri}
       source={source}
-      transition={transition ?? 120}
+      transition={transition ?? 200}
     />
   );
 }
@@ -97,6 +116,7 @@ type AppImageBackgroundProps = Omit<
   ExpoImageBackgroundProps,
   "placeholder" | "source"
 > & {
+  cloudinaryPreset?: CloudinaryImagePreset;
   fallbackBackgroundColor?: string;
   placeholder?: ExpoImageBackgroundProps["placeholder"];
   uri?: string | null;
@@ -105,6 +125,7 @@ type AppImageBackgroundProps = Omit<
 function AppImageBackgroundComponent({
   cachePolicy,
   children,
+  cloudinaryPreset,
   contentFit = "cover",
   fallbackBackgroundColor = "rgba(255,255,255,0.04)",
   onError,
@@ -127,8 +148,8 @@ function AppImageBackgroundComponent({
       return null;
     }
 
-    return buildImageSource(normalizedUri);
-  }, [hasError, normalizedUri]);
+    return buildImageSource(normalizedUri, cloudinaryPreset);
+  }, [cloudinaryPreset, hasError, normalizedUri]);
 
   if (!source) {
     return (
@@ -162,4 +183,4 @@ function AppImageBackgroundComponent({
 export const AppImage = memo(AppImageComponent);
 export const AppImageBackground = memo(AppImageBackgroundComponent);
 
-export { normalizeImageUri, isCacheableRemoteUri };
+export { isCacheableRemoteUri, normalizeImageUri };

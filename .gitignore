@@ -43,3 +43,15 @@ app-example
 /android
 
 .env
+
+node_modules
+.expo
+.expo-shared
+.env
+.env.*
+dist
+build
+coverage
+.DS_Store
+
+prototype/backend/.env

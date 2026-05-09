@@ -967,6 +967,7 @@ export default function HomeScreen() {
               >
                 {selectedMapStore.image ? (
                   <AppImage
+                    cloudinaryPreset="storeCard"
                     contentFit="cover"
                     style={[
                       styles.mapPreviewImage,
@@ -1205,6 +1206,7 @@ export default function HomeScreen() {
                     >
                       {store.image_url ? (
                         <AppImage
+                          cloudinaryPreset="storeCard"
                           contentFit="cover"
                           style={styles.storeRowImage}
                           uri={store.image_url}
@@ -1355,6 +1357,7 @@ export default function HomeScreen() {
                       >
                         {store.image_url ? (
                           <AppImage
+                            cloudinaryPreset="storeCard"
                             contentFit="cover"
                             style={styles.recentVisualImage}
                             uri={store.image_url}
@@ -1447,6 +1450,7 @@ export default function HomeScreen() {
                       >
                         {store.image ? (
                           <AppImage
+                            cloudinaryPreset="storeCard"
                             contentFit="cover"
                             style={[
                               styles.storeRowImage,
@@ -1540,6 +1544,7 @@ export default function HomeScreen() {
                       >
                         {store.image ? (
                           <AppImage
+                            cloudinaryPreset="storeCard"
                             contentFit="cover"
                             style={[
                               styles.storeRowImage,

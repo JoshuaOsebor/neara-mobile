@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +23,7 @@ import {
   refreshMobileSessionFromBackend,
   verifyStoreSubscriptionWithBackend,
 } from "@/services/auth-api";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
 import {
   updateMobileSession,
   useMobileSession,
@@ -38,8 +39,9 @@ const STORE_PLAN_META = {
 };
 
 const PENDING_STORE_REFERENCE_KEY = "neara:store:pending-reference:v1";
-const VERIFY_POLL_INTERVAL_MS = 2500;
-const VERIFY_POLL_MAX_ATTEMPTS = 20;
+const VERIFY_RETRY_DELAYS_MS = [1000, 2000, 3000, 5000, 7000];
+const STORE_PENDING_CONFIRMATION_MESSAGE =
+  "Payment received. It may take a moment to confirm.";
 
 type PendingReferenceRecord = {
   createdAt: number;
@@ -126,10 +128,15 @@ export default function StorePaymentScreen() {
   const [isProcessingPendingPayment, setIsProcessingPendingPayment] =
     useState(false);
   const [hasPendingReference, setHasPendingReference] = useState(false);
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<{
     text: string;
     type: "error" | "success";
   } | null>(null);
+  const isBusy = isSubmitting || isProcessingPendingPayment;
+  const paymentProgress = useProgressiveLoadingCopy({
+    active: isBusy,
+  });
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const isVerifyingPendingRef = useRef(false);
   const verifyPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -151,8 +158,6 @@ export default function StorePaymentScreen() {
       options?: {
         attempt?: number;
         forceSingleCheck?: boolean;
-        startedAt?: number;
-        suppressPendingNotice?: boolean;
       },
     ) => {
       if (!session.authToken) {
@@ -165,7 +170,6 @@ export default function StorePaymentScreen() {
 
       const attempt = options?.attempt ?? 0;
       const forceSingleCheck = options?.forceSingleCheck === true;
-      const startedAt = options?.startedAt ?? Date.now();
 
       if (verifyPollTimeoutRef.current) {
         clearTimeout(verifyPollTimeoutRef.current);
@@ -181,65 +185,96 @@ export default function StorePaymentScreen() {
         reference,
       );
 
+      if (__DEV__) {
+        console.log("[paystack][frontend][store-verify] reference:", reference);
+        console.log("[paystack][frontend][store-verify] attempt:", attempt);
+        console.log(
+          "[paystack][frontend][store-verify] backend verification result:",
+          verifyResult,
+        );
+      }
+
       if (verifyResult.ok) {
         await clearPendingStoreReference();
         setHasPendingReference(false);
+        setPendingMessage(null);
         await updateMobileSession({
+          ...(verifyResult.store?.id
+            ? {
+                isStoreOwner: true,
+                primaryStoreId: String(verifyResult.store.id),
+              }
+            : {}),
           storePlan: "basic",
           storeSubscriptionExpiresAt:
             verifyResult.store?.subscription_expires_at || null,
           storeSubscriptionStatus:
             verifyResult.store?.subscription_status || "active",
         });
-        await refreshMobileSessionFromBackend({ force: true });
         setIsProcessingPendingPayment(false);
         setNotice({
           text: verifyResult.message || "Store subscription activated.",
           type: "success",
         });
-        if (verifyResult.requiresStoreSetup) {
-          const setupStoreId =
-            typeof verifyResult.store?.id === "number"
-              ? String(verifyResult.store.id)
-              : "";
-          router.replace(
-            setupStoreId
-              ? `/store/edit?store=${setupStoreId}&setup=1`
-              : "/store/edit?setup=1",
+
+        const setupStoreId =
+          typeof verifyResult.store?.id === "number"
+            ? String(verifyResult.store.id)
+            : "";
+
+        const redirectTarget = verifyResult.requiresStoreSetup
+          ? setupStoreId
+            ? `/store/edit?store=${setupStoreId}&setup=1`
+            : "/store/edit?setup=1"
+          : setupStoreId
+            ? `/store/${setupStoreId}`
+            : "/(tabs)/home";
+
+        if (__DEV__) {
+          console.log(
+            "[paystack][frontend][store-verify] redirect decision:",
+            redirectTarget,
           );
-        } else {
-          router.replace("/(tabs)/home");
         }
+
+        // Keep navigation snappy and refresh the full backend session in background.
+        void refreshMobileSessionFromBackend({ force: true });
+
+        router.replace(redirectTarget);
         return;
       }
 
       const errorCode = String(verifyResult.code || "").trim();
 
       if (errorCode === "PAY_STORE_VERIFY_PENDING") {
-        const exhaustedRetryWindow = attempt >= VERIFY_POLL_MAX_ATTEMPTS;
+        const hasMoreRetries =
+          !forceSingleCheck && attempt < VERIFY_RETRY_DELAYS_MS.length;
 
-        if (!exhaustedRetryWindow && !forceSingleCheck) {
+        if (hasMoreRetries) {
+          const nextAttempt = attempt + 1;
+          const retryDelayMs = VERIFY_RETRY_DELAYS_MS[attempt] || 0;
+
+          if (__DEV__) {
+            console.log(
+              "[paystack][frontend][store-verify] pending; retry delay ms:",
+              retryDelayMs,
+            );
+          }
+
           verifyPollTimeoutRef.current = setTimeout(() => {
             void verifyPendingReference(reference, {
-              attempt: attempt + 1,
+              attempt: nextAttempt,
               forceSingleCheck,
-              startedAt,
-              suppressPendingNotice: true,
             });
-          }, VERIFY_POLL_INTERVAL_MS);
+          }, retryDelayMs);
           return;
         }
 
-        if (forceSingleCheck) {
-          await clearPendingStoreReference();
-          setHasPendingReference(false);
-        }
+        setHasPendingReference(true);
 
         setIsProcessingPendingPayment(false);
         setNotice({
-          text: forceSingleCheck
-            ? "Payment was not completed. Please try again."
-            : "We couldn't confirm this payment yet. Tap Confirm payment.",
+          text: STORE_PENDING_CONFIRMATION_MESSAGE,
           type: "error",
         });
         return;
@@ -256,6 +291,7 @@ export default function StorePaymentScreen() {
       ) {
         await clearPendingStoreReference();
         setHasPendingReference(false);
+        setPendingMessage(null);
       }
 
       setIsProcessingPendingPayment(false);
@@ -272,10 +308,14 @@ export default function StorePaymentScreen() {
 
     if (!pendingReference) {
       setHasPendingReference(false);
+      setPendingMessage(null);
       return null;
     }
 
     setHasPendingReference(true);
+    setPendingMessage(
+      "You have a pending payment. You can confirm it or start a new payment.",
+    );
     return pendingReference;
   }, []);
 
@@ -294,8 +334,7 @@ export default function StorePaymentScreen() {
 
     try {
       await verifyPendingReference(pendingReference.reference, {
-        startedAt: pendingReference.createdAt,
-        suppressPendingNotice: true,
+        attempt: 0,
       });
     } finally {
       isVerifyingPendingRef.current = false;
@@ -344,29 +383,14 @@ export default function StorePaymentScreen() {
     };
   }, [triggerPendingVerification]);
 
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-
-      async function runFocusChecks() {
-        if (cancelled) {
-          return;
-        }
-
-        await triggerPendingVerification();
+  useEffect(() => {
+    return () => {
+      if (verifyPollTimeoutRef.current) {
+        clearTimeout(verifyPollTimeoutRef.current);
+        verifyPollTimeoutRef.current = null;
       }
-
-      void runFocusChecks();
-
-      return () => {
-        cancelled = true;
-        if (verifyPollTimeoutRef.current) {
-          clearTimeout(verifyPollTimeoutRef.current);
-          verifyPollTimeoutRef.current = null;
-        }
-      };
-    }, [triggerPendingVerification]),
-  );
+    };
+  }, []);
 
   const handleContinue = async () => {
     if (isSubmitting || isProcessingPendingPayment) {
@@ -385,21 +409,7 @@ export default function StorePaymentScreen() {
       return;
     }
 
-    const pendingReference = await refreshPendingReferenceState();
-
-    if (pendingReference) {
-      setNotice({
-        text: "Checking your previous store payment...",
-        type: "error",
-      });
-      await verifyPendingReference(pendingReference.reference, {
-        startedAt: pendingReference.createdAt,
-      });
-      setIsSubmitting(false);
-      return;
-    }
-
-    const callbackUrl = Linking.createURL("/store-payment", {
+    const callbackUrl = Linking.createURL("/business/store-payment", {
       queryParams: { payment_flow: "store" },
     });
 
@@ -411,6 +421,13 @@ export default function StorePaymentScreen() {
         ...(storeId !== undefined ? { storeId } : {}),
       },
     );
+
+    if (__DEV__) {
+      console.log(
+        "[paystack][frontend][store-payment] initResult:",
+        initResult,
+      );
+    }
 
     if (!initResult.ok) {
       setNotice({
@@ -430,22 +447,43 @@ export default function StorePaymentScreen() {
       return;
     }
 
-    await savePendingStoreReference(initResult.reference);
     setHasPendingReference(true);
-
-    const browserResult = await WebBrowser.openBrowserAsync(
-      initResult.authorizationUrl,
+    setPendingMessage(
+      "You have a pending payment. You can confirm it or start a new payment.",
     );
+    void savePendingStoreReference(initResult.reference);
 
-    if (browserResult.type === "cancel") {
-      setNotice({
-        text: "We couldn't confirm this payment yet. Tap Confirm payment.",
-        type: "error",
-      });
+    if (__DEV__) {
+      console.log(
+        "[paystack][frontend][store-payment] authorization_url exists, calling Linking.openURL:",
+        initResult.authorizationUrl,
+      );
     }
 
+    try {
+      await Linking.openURL(initResult.authorizationUrl);
+
+      if (__DEV__) {
+        console.log(
+          "[paystack][frontend][store-payment] Linking.openURL success",
+        );
+      }
+
+      setIsSubmitting(false);
+      return;
+    } catch (linkingError) {
+      if (__DEV__) {
+        console.log(
+          "[paystack][frontend][store-payment] Linking.openURL failed, falling back to WebBrowser.openBrowserAsync:",
+          linkingError,
+        );
+      }
+    }
+
+    await WebBrowser.openBrowserAsync(initResult.authorizationUrl);
+
     await verifyPendingReference(initResult.reference, {
-      startedAt: Date.now(),
+      attempt: 0,
     });
     setIsSubmitting(false);
   };
@@ -500,10 +538,12 @@ export default function StorePaymentScreen() {
               </Text>
 
               <Button
-                disabled={isSubmitting || isProcessingPendingPayment}
+                disabled={isBusy}
                 label={
-                  isSubmitting || isProcessingPendingPayment
-                    ? "Checking payment..."
+                  isBusy
+                    ? paymentProgress.elapsedMs >= 18000
+                      ? "Finalizing payment..."
+                      : "Checking payment..."
                     : mode === "renewal"
                       ? "Renew ₦1,000"
                       : "Pay ₦1,000"
@@ -512,12 +552,17 @@ export default function StorePaymentScreen() {
                 style={styles.primaryButton}
               />
 
+              {isBusy && paymentProgress.message ? (
+                <Text style={styles.pendingHintText}>{paymentProgress.message}</Text>
+              ) : null}
+
               {hasPendingReference ? (
                 <Button
                   disabled={isSubmitting}
                   label="Confirm payment"
                   onPress={async () => {
-                    const pendingReference = await refreshPendingReferenceState();
+                    const pendingReference =
+                      await refreshPendingReferenceState();
 
                     if (!pendingReference) {
                       setNotice({
@@ -528,15 +573,20 @@ export default function StorePaymentScreen() {
                     }
 
                     setIsSubmitting(true);
+                    setNotice(null);
                     await verifyPendingReference(pendingReference.reference, {
                       forceSingleCheck: true,
-                      startedAt: pendingReference.createdAt,
+                      attempt: 0,
                     });
                     setIsSubmitting(false);
                   }}
                   style={styles.secondaryButton}
                   variant="secondary"
                 />
+              ) : null}
+
+              {hasPendingReference && pendingMessage ? (
+                <Text style={styles.pendingHintText}>{pendingMessage}</Text>
               ) : null}
             </View>
 
@@ -744,6 +794,13 @@ const styles = StyleSheet.create({
     color: "#E2EBFF",
     fontSize: 13,
     fontWeight: "600",
+  },
+  pendingHintText: {
+    color: "#B8C2D9",
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 10,
+    textAlign: "center",
   },
   secondaryButton: {
     alignItems: "center",

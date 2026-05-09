@@ -23,13 +23,16 @@ import { BackPillButton } from "@/components/ui/back-pill-button";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { theme } from "@/constants/theme";
+import { requestMobileApiFormData, toFriendlyNetworkError } from "@/services/api";
 import { buildSessionPatchFromStore } from "@/services/auth-api";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
 import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
 import { updateStoreWithBackend } from "@/services/store-api";
 import { loadStoreRecord } from "@/services/store-data";
+import { hasCompletedStoreSetup } from "@/services/store-navigation";
 
 const HEADER_IMAGE_LIMIT = 3;
 const DELIVERY_OPTIONS = [
@@ -54,6 +57,60 @@ function buildImageSlots(images: string[]) {
   }
 
   return [...normalized, ""];
+}
+
+function isHttpImageUrl(value: string) {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+async function uploadStoreImage(imageValue: string) {
+  const trimmedImage = imageValue.trim();
+
+  if (!trimmedImage || isHttpImageUrl(trimmedImage)) {
+    return {
+      public_id: null,
+      secure_url: trimmedImage || null,
+    };
+  }
+
+  const formData = new FormData();
+  const isDataUrl = trimmedImage.startsWith("data:image/");
+
+  if (isDataUrl) {
+    const mimeTypeMatch = trimmedImage.match(
+      /^data:(image\/[\w.+-]+);base64,/i,
+    );
+    const mimeType = mimeTypeMatch?.[1] || "image/jpeg";
+    const extension = mimeType.split("/")[1] || "jpg";
+    const blob = await fetch(trimmedImage).then((response) => response.blob());
+    formData.append("image", blob, `store-image.${extension}`);
+  } else {
+    formData.append("image", {
+      uri: trimmedImage,
+      name: "store-image.jpg",
+      type: "image/jpeg",
+    } as never);
+  }
+
+  const uploadResult = await requestMobileApiFormData<{
+    message?: string;
+    public_id?: string;
+    secure_url?: string;
+  }>("/api/upload/test", {
+    body: formData,
+    method: "POST",
+  });
+
+  if (!uploadResult.ok || !uploadResult.data?.secure_url) {
+    throw new Error(
+      uploadResult.ok ? "Store image upload failed." : uploadResult.error,
+    );
+  }
+
+  return {
+    public_id: uploadResult.data.public_id || null,
+    secure_url: uploadResult.data.secure_url,
+  };
 }
 
 export default function StoreEditScreen() {
@@ -87,11 +144,25 @@ export default function StoreEditScreen() {
   const [notice, setNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingStore, setIsLoadingStore] = useState(true);
+  const [wasSetupComplete, setWasSetupComplete] = useState(() =>
+    hasCompletedStoreSetup({
+      address: session.primaryStoreAddress,
+      category: session.primaryStoreCategory,
+      latitude: session.primaryStoreLatitude,
+      longitude: session.primaryStoreLongitude,
+      storeId: session.primaryStoreId,
+      storeName: session.primaryStoreName,
+    }),
+  );
   const [editingImageIndex, setEditingImageIndex] = useState<number | null>(
     null,
   );
+  const saveProgress = useProgressiveLoadingCopy({
+    active: isSubmitting,
+  });
   const isSetupFlow =
     typeof params.setup === "string" && params.setup.trim() === "1";
+  const isInitialSetup = isSetupFlow || !wasSetupComplete;
 
   const canEdit = useMemo(
     () =>
@@ -149,6 +220,17 @@ export default function StoreEditScreen() {
             }
           : null,
       );
+      setWasSetupComplete(
+        hasCompletedStoreSetup({
+          address: store.address,
+          category: store.category,
+          latitude: typeof store.latitude === "number" ? store.latitude : null,
+          longitude:
+            typeof store.longitude === "number" ? store.longitude : null,
+          storeId: store.id != null ? String(store.id) : storeId,
+          storeName: store.storeName,
+        }),
+      );
       setIsLoadingStore(false);
     }
 
@@ -192,14 +274,12 @@ export default function StoreEditScreen() {
           ? await ImagePicker.launchCameraAsync({
               allowsEditing: true,
               aspect: [4, 3],
-              base64: true,
               mediaTypes: ["images"],
               quality: 0.7,
             })
           : await ImagePicker.launchImageLibraryAsync({
               allowsEditing: true,
               aspect: [4, 3],
-              base64: true,
               mediaTypes: ["images"],
               quality: 0.7,
             });
@@ -255,45 +335,86 @@ export default function StoreEditScreen() {
       return;
     }
 
-    setIsSubmitting(true);
-    setNotice("");
-
-    const normalizedHeaderImages = headerImages
-      .filter(Boolean)
-      .slice(0, HEADER_IMAGE_LIMIT);
-    const result = await updateStoreWithBackend(session.authToken, storeId, {
-      address: address.trim(),
-      category: category.trim(),
-      delivery_available: deliveryAvailable,
-      description: description.trim(),
-      header_images: normalizedHeaderImages,
-      image_url: normalizedHeaderImages[0] || "",
-      latitude: locationCoordinates?.latitude,
-      longitude: locationCoordinates?.longitude,
-      phone_number: storePhone.trim(),
-      store_name: storeName.trim(),
+    const nextSetupState = hasCompletedStoreSetup({
+      address,
+      category,
+      latitude: locationCoordinates?.latitude ?? null,
+      longitude: locationCoordinates?.longitude ?? null,
+      storeId,
+      storeName,
     });
 
-    if (!result.ok || !result.store) {
-      setIsSubmitting(false);
+    if (!nextSetupState) {
       setNotice(
-        result.error || "We couldn't save your store changes right now.",
+        "Add your store name, category, address, and exact store pin before saving.",
       );
       return;
     }
 
-    updateMobileSession(buildSessionPatchFromStore(result.store));
-    setHeaderImages(
-      Array.isArray(result.store.header_images)
-        ? result.store.header_images
-            .filter(Boolean)
-            .slice(0, HEADER_IMAGE_LIMIT)
-        : result.store.image_url
-          ? [result.store.image_url]
-          : [],
-    );
-    setNotice(result.message || "Your store details are up to date.");
-    setIsSubmitting(false);
+    setIsSubmitting(true);
+    setNotice("");
+
+    try {
+      let normalizedHeaderImages = headerImages
+        .filter(Boolean)
+        .slice(0, HEADER_IMAGE_LIMIT);
+
+      normalizedHeaderImages = await Promise.all(
+        normalizedHeaderImages.map(async (imageValue) => {
+          if (isHttpImageUrl(imageValue)) {
+            return imageValue.trim();
+          }
+
+          const uploadResult = await uploadStoreImage(imageValue);
+          return uploadResult.secure_url || "";
+        }),
+      );
+
+      normalizedHeaderImages = normalizedHeaderImages.filter(Boolean);
+
+      const result = await updateStoreWithBackend(session.authToken, storeId, {
+        address: address.trim(),
+        category: category.trim(),
+        delivery_available: deliveryAvailable,
+        description: description.trim(),
+        header_images: normalizedHeaderImages,
+        image_url: normalizedHeaderImages[0] || "",
+        latitude: locationCoordinates?.latitude,
+        longitude: locationCoordinates?.longitude,
+        phone_number: storePhone.trim(),
+        store_name: storeName.trim(),
+      });
+
+      if (!result.ok || !result.store) {
+        setNotice(
+          result.error || "We couldn't save your store changes right now.",
+        );
+        return;
+      }
+
+      updateMobileSession(buildSessionPatchFromStore(result.store));
+      setWasSetupComplete(true);
+      setHeaderImages(
+        Array.isArray(result.store.header_images)
+          ? result.store.header_images
+              .filter(Boolean)
+              .slice(0, HEADER_IMAGE_LIMIT)
+          : result.store.image_url
+            ? [result.store.image_url]
+            : [],
+      );
+
+      const savedStoreId =
+        result.store.id !== null && result.store.id !== undefined
+          ? String(result.store.id)
+          : storeId;
+
+      router.replace(`/store/${savedStoreId}`);
+    } catch (error) {
+      setNotice(toFriendlyNetworkError(error));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!canEdit) {
@@ -332,10 +453,13 @@ export default function StoreEditScreen() {
           </View>
 
           <View style={styles.panel}>
-            <Text style={styles.title}>Edit Store Listing</Text>
+            <Text style={styles.title}>
+              {isInitialSetup ? "Set Up Your Store" : "Edit Store Listing"}
+            </Text>
             <Text style={styles.subtitle}>
-              Update address, header images, contact details, and your store
-              pin.
+              {isInitialSetup
+                ? "Save your store name, category, address, and pin so customers can find your real store page."
+                : "Update address, header images, contact details, and your store pin."}
             </Text>
 
             <View style={styles.formStack}>
@@ -454,7 +578,9 @@ export default function StoreEditScreen() {
                           style={styles.imageActionButton}
                         >
                           <Text style={styles.imageActionButtonText}>
-                            {editingImageIndex === index ? "Loading..." : "Edit"}
+                            {editingImageIndex === index
+                              ? "Loading..."
+                              : "Edit"}
                           </Text>
                         </TouchableOpacity>
                         {image ? (
@@ -495,27 +621,45 @@ export default function StoreEditScreen() {
               ) : null}
 
               <Button
-                label={isSubmitting ? "Saving..." : "Save Store Changes"}
+                label={
+                  isSubmitting
+                    ? saveProgress.elapsedMs >= 18000
+                      ? "Still saving... network is slow."
+                      : "Saving store..."
+                    : isInitialSetup
+                      ? "Save Store"
+                      : "Save Changes"
+                }
                 onPress={() => void handleSubmit()}
                 disabled={isSubmitting}
                 style={styles.formButton}
               />
 
-              <Button
-                label="Preview Store"
-                onPress={() => router.push(`/store/${storeId}?preview=customer`)}
-                variant="secondary"
-                style={[styles.formButton, styles.secondaryAction]}
-              />
+              {isSubmitting && saveProgress.message ? (
+                <View style={styles.notice}>
+                  <Text style={styles.noticeText}>{saveProgress.message}</Text>
+                </View>
+              ) : null}
 
               <Button
-                label="Manage Products"
+                label="Preview Store"
                 onPress={() =>
-                  router.push(`/store/products/add?store=${storeId}`)
+                  router.push(`/store/${storeId}?preview=customer`)
                 }
                 variant="secondary"
                 style={[styles.formButton, styles.secondaryAction]}
               />
+
+              {!isInitialSetup ? (
+                <Button
+                  label="Manage Products"
+                  onPress={() =>
+                    router.push(`/store/products/add?store=${storeId}`)
+                  }
+                  variant="secondary"
+                  style={[styles.formButton, styles.secondaryAction]}
+                />
+              ) : null}
             </View>
           </View>
         </ScrollView>

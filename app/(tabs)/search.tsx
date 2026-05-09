@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   StyleSheet,
@@ -19,23 +19,34 @@ import {
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { EmptyCard, ErrorCard, LoadingCard } from "@/components/ux-state";
 import { theme } from "@/constants/theme";
+import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
 import { prefetchImageUris } from "@/services/image-cache";
 import {
   loadSearchResults,
   normalizeQuery,
   type SearchCardRecord,
+  type SearchFilters,
 } from "@/services/search-data";
+
+const DISTANCE_FILTERS = [
+  { key: "any", label: "Any distance", value: null as number | null },
+  { key: "1", label: "1km", value: 1 },
+  { key: "5", label: "5km", value: 5 },
+  { key: "10", label: "10km", value: 10 },
+];
 
 const SearchResultRow = memo(function SearchResultRow({
   animationIndex,
   animationTriggerKey,
   item,
   onPress,
+  query,
 }: {
   animationIndex: number;
   animationTriggerKey: string;
   item: SearchCardRecord;
   onPress: (storeId: string) => void;
+  query: string;
 }) {
   const variants: SearchResultCardVariant[] = item.variants.map((variant) => ({
     key: variant.key,
@@ -52,8 +63,10 @@ const SearchResultRow = memo(function SearchResultRow({
         category={item.category}
         distance={item.distance}
         image={item.image}
+        images={item.images}
         onPress={() => onPress(item.storeId)}
         primaryText={item.store}
+        highlightQuery={query}
         secondaryText={item.productName || "Store match"}
         variants={variants}
       />
@@ -77,6 +90,24 @@ export default function SearchTab() {
   const [errorMessage, setErrorMessage] = useState("");
   const [remoteResults, setRemoteResults] = useState<SearchCardRecord[]>([]);
   const [showIdle, setShowIdle] = useState(query.trim().length < 2);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [availabilityFilter, setAvailabilityFilter] = useState<
+    "all" | "in_stock"
+  >("all");
+  const [distanceFilterKm, setDistanceFilterKm] = useState<number | null>(null);
+  const latestRequestIdRef = useRef(0);
+  const loadingProgress = useProgressiveLoadingCopy({
+    active: isLoading,
+  });
+
+  const searchFilters: SearchFilters = useMemo(
+    () => ({
+      availability: availabilityFilter === "in_stock" ? "in_stock" : null,
+      category: categoryFilter.trim() || null,
+      distanceKm: distanceFilterKm,
+    }),
+    [availabilityFilter, categoryFilter, distanceFilterKm],
+  );
 
   useEffect(() => {
     const nextQuery = String(params.q || "").trim();
@@ -98,6 +129,8 @@ export default function SearchTab() {
 
   useEffect(() => {
     let cancelled = false;
+    const requestId = latestRequestIdRef.current + 1;
+    latestRequestIdRef.current = requestId;
 
     const normalizedQuery = normalizeQuery(query);
     if (normalizedQuery.length < 2) {
@@ -111,15 +144,17 @@ export default function SearchTab() {
     setShowIdle(false);
     setIsLoading(true);
     setErrorMessage("");
-    setRemoteResults([]);
 
     async function loadResults() {
-      const result = await loadSearchResults(normalizedQuery);
+      const result = await loadSearchResults(normalizedQuery, {
+        filters: searchFilters,
+      });
 
-      if (cancelled) return;
+      if (cancelled || latestRequestIdRef.current !== requestId) {
+        return;
+      }
 
       if (!result.ok) {
-        setRemoteResults([]);
         setErrorMessage(
           result.error || "We couldn't load search results right now.",
         );
@@ -131,15 +166,22 @@ export default function SearchTab() {
       setIsLoading(false);
     }
 
-    const timeout = setTimeout(loadResults, 180);
+    const timeout = setTimeout(loadResults, 350);
     return () => {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [query]);
+  }, [query, searchFilters]);
 
   useEffect(() => {
-    void prefetchImageUris(remoteResults.slice(0, 8).map((item) => item.image));
+    const imagesToPrefetch = remoteResults
+      .slice(0, 8)
+      .flatMap((item) => {
+        const images = item.images ? item.images.slice(0, 3) : [];
+        return item.image ? [item.image, ...images] : images;
+      })
+      .filter(Boolean);
+    void prefetchImageUris(imagesToPrefetch);
   }, [remoteResults]);
 
   const results = remoteResults;
@@ -150,6 +192,10 @@ export default function SearchTab() {
 
   const tooShort = query.trim().length > 0 && query.trim().length < 2;
   const hasQuery = normalizeQuery(query).length >= 2;
+  const hasActiveFilters =
+    availabilityFilter === "in_stock" ||
+    Boolean(categoryFilter.trim()) ||
+    distanceFilterKm !== null;
 
   const handleSubmitSearch = () => {
     const normalized = normalizeQuery(query);
@@ -170,24 +216,56 @@ export default function SearchTab() {
           animationIndex={index}
           animationTriggerKey={resultsAnimationKey}
           item={item}
+          query={query}
           onPress={(storeId) => router.push(`/store/${storeId}`)}
         />
       );
     },
-    [resultsAnimationKey, router],
+    [query, resultsAnimationKey, router],
   );
 
   const ListEmptyComponent = () => {
     if (isLoading && hasQuery) {
-      return <LoadingCard message="Searching" detail="Looking nearby." />;
+      const loadingDetail =
+        loadingProgress.elapsedMs >= 18000
+          ? "Still searching... network is slow."
+          : loadingProgress.elapsedMs >= 7000
+            ? "This is taking longer than usual..."
+            : "Looking nearby.";
+
+      return <LoadingCard message="Searching" detail={loadingDetail} />;
     }
+
     if (tooShort) {
-      return <EmptyCard title="Keep typing" detail="Enter 2+ characters." />;
+      return (
+        <EmptyCard
+          icon="🔍"
+          title="Keep typing"
+          detail="Enter 2+ characters to search."
+        />
+      );
     }
     if (errorMessage) {
       return <ErrorCard title="Search paused" detail={errorMessage} />;
     }
-    return <EmptyCard title="No results" detail="Try another keyword." />;
+
+    if (hasActiveFilters) {
+      return (
+        <EmptyCard
+          icon="🔦"
+          title="No matches with these filters"
+          detail="Try clearing distance, category, or availability filters."
+        />
+      );
+    }
+
+    return (
+      <EmptyCard
+        icon="🗺️"
+        title="No nearby matches"
+        detail="Try another keyword or broaden your search area."
+      />
+    );
   };
 
   return (
@@ -257,6 +335,113 @@ export default function SearchTab() {
               </View>
             </View>
           ) : null}
+
+          <View
+            style={[
+              styles.filtersCard,
+              {
+                marginHorizontal: horizontalInset,
+                paddingHorizontal: isSmallScreen ? 14 : 18,
+              },
+            ]}
+          >
+            <Text style={styles.filtersHeading}>Filters</Text>
+
+            <TextInput
+              value={categoryFilter}
+              onChangeText={setCategoryFilter}
+              placeholder="Category (e.g. groceries)"
+              placeholderTextColor={theme.colors.mutedText}
+              selectionColor={theme.colors.accent}
+              style={styles.categoryInput}
+              returnKeyType="done"
+            />
+
+            <View style={styles.filterRow}>
+              {DISTANCE_FILTERS.map((distanceOption) => {
+                const selected = distanceFilterKm === distanceOption.value;
+
+                return (
+                  <TouchableOpacity
+                    key={distanceOption.key}
+                    activeOpacity={0.85}
+                    onPress={() => setDistanceFilterKm(distanceOption.value)}
+                    style={[
+                      styles.filterChip,
+                      selected ? styles.filterChipActive : null,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        selected ? styles.filterChipTextActive : null,
+                      ]}
+                    >
+                      {distanceOption.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.filterRow}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setAvailabilityFilter("all")}
+                style={[
+                  styles.filterChip,
+                  availabilityFilter === "all" ? styles.filterChipActive : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    availabilityFilter === "all"
+                      ? styles.filterChipTextActive
+                      : null,
+                  ]}
+                >
+                  All stock
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setAvailabilityFilter("in_stock")}
+                style={[
+                  styles.filterChip,
+                  availabilityFilter === "in_stock"
+                    ? styles.filterChipActive
+                    : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    availabilityFilter === "in_stock"
+                      ? styles.filterChipTextActive
+                      : null,
+                  ]}
+                >
+                  In stock only
+                </Text>
+              </TouchableOpacity>
+
+              {hasActiveFilters ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    setAvailabilityFilter("all");
+                    setCategoryFilter("");
+                    setDistanceFilterKm(null);
+                  }}
+                  style={styles.clearFiltersChip}
+                >
+                  <Text style={styles.clearFiltersText}>Reset</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
 
           {showIdle ? (
             <View
@@ -407,6 +592,70 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: 15,
     fontWeight: "600",
+  },
+  filtersCard: {
+    marginHorizontal: 20,
+    marginBottom: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.surfaceCard,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  filtersHeading: {
+    color: "#a5b4cf",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 2,
+  },
+  categoryInput: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: theme.form.inputBackground,
+    color: theme.colors.text,
+    fontSize: 14,
+    paddingHorizontal: 12,
+  },
+  filterRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  filterChip: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSoft,
+    backgroundColor: "rgba(18, 28, 46, 0.8)",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  filterChipActive: {
+    borderColor: "rgba(120, 163, 255, 0.55)",
+    backgroundColor: "rgba(44, 76, 134, 0.42)",
+  },
+  filterChipText: {
+    color: theme.colors.mutedText,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  filterChipTextActive: {
+    color: "#DDE9FF",
+  },
+  clearFiltersChip: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(230, 166, 120, 0.6)",
+    backgroundColor: "rgba(110, 52, 22, 0.26)",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  clearFiltersText: {
+    color: "#FFCBAA",
+    fontSize: 12,
+    fontWeight: "800",
   },
   resultsContainer: {
     flex: 1,

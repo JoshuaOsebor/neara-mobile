@@ -58,33 +58,33 @@ A `render.yaml` at the repository root defines the web service. Before deploying
 2. Render will detect `render.yaml` automatically.
 3. Set the following environment variables as **secret** in the Render service settings:
 
-| Variable | Notes |
-|---|---|
-| `DATABASE_URL` | Neon pooled URL — `sslmode=require` |
-| `JWT_SECRET` | Min 32 random chars |
-| `PAYSTACK_SECRET_KEY` | `sk_live_…` — backend only, never expose to client |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated HTTPS origins of your app clients |
-| `PAYMENT_PROVIDER` | `paystack` |
-| `PRO_SUBSCRIPTION_AMOUNT_KOBO` | e.g. `100000` |
-| `STORE_SUBSCRIPTION_AMOUNT_KOBO` | e.g. `100000` |
-| `PRO_SUBSCRIPTION_CURRENCY` | `NGN` |
-| `STORE_SUBSCRIPTION_CURRENCY` | `NGN` |
-| `PAYMENT_SUCCESS_URL` | Redirect/deeplink after payment |
-| `PAYMENT_CANCEL_URL` | Redirect/deeplink on cancel |
-| `EXPO_ACCESS_TOKEN` | Required for push notifications |
+| Variable                         | Notes                                              |
+| -------------------------------- | -------------------------------------------------- |
+| `DATABASE_URL`                   | Neon pooled URL — `sslmode=require`                |
+| `JWT_SECRET`                     | Min 32 random chars                                |
+| `PAYSTACK_SECRET_KEY`            | `sk_live_…` — backend only, never expose to client |
+| `CORS_ALLOWED_ORIGINS`           | Comma-separated HTTPS origins of your app clients  |
+| `PAYMENT_PROVIDER`               | `paystack`                                         |
+| `PRO_SUBSCRIPTION_AMOUNT_KOBO`   | e.g. `100000`                                      |
+| `STORE_SUBSCRIPTION_AMOUNT_KOBO` | e.g. `100000`                                      |
+| `PRO_SUBSCRIPTION_CURRENCY`      | `NGN`                                              |
+| `STORE_SUBSCRIPTION_CURRENCY`    | `NGN`                                              |
+| `PAYMENT_SUCCESS_URL`            | Redirect/deeplink after payment                    |
+| `PAYMENT_CANCEL_URL`             | Redirect/deeplink on cancel                        |
+| `EXPO_ACCESS_TOKEN`              | Required for push notifications                    |
 
 Already set by `render.yaml` (do not override unless intentional):
 
-| Variable | Value |
-|---|---|
-| `NODE_ENV` | `production` |
-| `TRUST_PROXY` | `true` |
+| Variable      | Value        |
+| ------------- | ------------ |
+| `NODE_ENV`    | `production` |
+| `TRUST_PROXY` | `true`       |
 
 The following are resolved automatically by Render and do not need to be set:
 
-| Variable | Notes |
-|---|---|
-| `PORT` | Injected by Render at runtime |
+| Variable | Notes                         |
+| -------- | ----------------------------- |
+| `PORT`   | Injected by Render at runtime |
 
 Build command: `npm install`  
 Start command: `node server.js`  

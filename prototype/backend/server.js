@@ -5,6 +5,7 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
+const { execFile } = require("child_process");
 const {
   app: appConfig,
   cors: envCors,
@@ -15,6 +16,10 @@ const {
 // DB pool from config
 const pool = require("./config/db");
 const ensureSchema = require("./config/ensureSchema");
+const {
+  getSocketServer,
+  initSocketServer,
+} = require("./services/socket-server");
 
 // Initialize app
 const app = express();
@@ -205,6 +210,13 @@ async function gracefulShutdown(reason, exitCode = 0, error = null) {
   forceExitTimeout.unref?.();
 
   try {
+    const socketServer = getSocketServer();
+    if (socketServer) {
+      await new Promise((resolve) => {
+        socketServer.close(() => resolve());
+      });
+    }
+
     if (server) {
       await new Promise((resolve) => {
         server.close(() => resolve());
@@ -250,7 +262,8 @@ process.on("unhandledRejection", (reason) => {
     `${SERVER_LOG_PREFIX}[unhandledRejection]`,
     formatErrorPayload(error),
   );
-  void gracefulShutdown("unhandledRejection", 1, error);
+  // Keep the process alive; individual route handlers should report failures
+  // without taking down the full API server.
 });
 
 process.on("SIGINT", () => {
@@ -393,6 +406,7 @@ const chatsRoutes = require("./routes/chats");
 const adminRoutes = require("./routes/admin");
 const paymentsRoutes = require("./routes/payments");
 const notificationsRoutes = require("./routes/notifications");
+const uploadRoutes = require("./routes/upload.routes");
 
 app.use("/auth", authRoutes);
 app.get("/me", authMiddleware, (req, res) =>
@@ -407,6 +421,7 @@ app.use("/chats", chatsRoutes);
 app.use("/admin", adminRoutes);
 app.use("/payments", paymentsRoutes);
 app.use("/notifications", notificationsRoutes);
+app.use("/api/upload", uploadRoutes);
 
 /*
 --------------------------------
@@ -597,6 +612,29 @@ async function isExistingBackendHealthy() {
   });
 }
 
+async function getListeningPidOnPort(port) {
+  return await new Promise((resolve) => {
+    execFile(
+      "lsof",
+      ["-ti", `tcp:${port}`, "-sTCP:LISTEN"],
+      { timeout: 1500 },
+      (error, stdout) => {
+        if (error || !stdout) {
+          resolve(null);
+          return;
+        }
+
+        const firstLine = String(stdout)
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find(Boolean);
+        const pid = Number.parseInt(String(firstLine || ""), 10);
+        resolve(Number.isInteger(pid) ? pid : null);
+      },
+    );
+  });
+}
+
 async function retryAsync(label, task, options = {}) {
   const attempts = Number.isFinite(options.attempts) ? options.attempts : 3;
   const delayMs = Number.isFinite(options.delayMs) ? options.delayMs : 1500;
@@ -720,8 +758,11 @@ async function startServer() {
         const alreadyRunning = await isExistingBackendHealthy();
 
         if (alreadyRunning) {
+          const existingPid = await getListeningPidOnPort(PORT);
           console.warn(`${SERVER_LOG_PREFIX}[already-running]`, {
             action: "exiting duplicate start",
+            existing_pid: existingPid,
+            fix_hint: `Stop existing process: kill ${existingPid || "<pid>"}`,
             host: HOST,
             port: PORT,
             reason: "healthy backend already running on requested port",
@@ -738,6 +779,10 @@ async function startServer() {
     server.maxRequestsPerSocket = appConfig.maxRequestsPerSocket;
     server.requestTimeout = appConfig.requestTimeoutMs;
 
+    initSocketServer(server, {
+      allowedOrigins: runtime.isProduction ? envCors.allowedOrigins : true,
+    });
+
     isReady = true;
 
     console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
@@ -748,8 +793,11 @@ async function startServer() {
       const alreadyRunning = await isExistingBackendHealthy();
 
       if (alreadyRunning) {
+        const existingPid = await getListeningPidOnPort(PORT);
         console.warn(`${SERVER_LOG_PREFIX}[already-running]`, {
           action: "exiting duplicate start",
+          existing_pid: existingPid,
+          fix_hint: `Stop existing process: kill ${existingPid || "<pid>"}`,
           host: HOST,
           port: PORT,
           reason: "healthy backend already running on requested port",

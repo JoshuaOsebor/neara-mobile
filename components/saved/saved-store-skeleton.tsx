@@ -1,8 +1,38 @@
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, Easing, StyleSheet, View } from "react-native";
+
+function useShimmerOpacity() {
+  const shimmer = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmer, {
+          toValue: 1,
+          duration: 860,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(shimmer, {
+          toValue: 0,
+          duration: 860,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [shimmer]);
+
+  return shimmer.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1.0] });
+}
 
 export function SavedStoreSkeleton() {
+  const shimmerOpacity = useShimmerOpacity();
+
   return (
-    <View style={styles.card}>
+    <Animated.View style={[styles.card, { opacity: shimmerOpacity }]}>
       <View style={styles.row}>
         <View style={styles.leftRail}>
           <View style={styles.image} />
@@ -18,7 +48,7 @@ export function SavedStoreSkeleton() {
           <View style={styles.lineSmall} />
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

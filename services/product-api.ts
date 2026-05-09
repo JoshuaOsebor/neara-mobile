@@ -4,6 +4,7 @@ import {
     requestMobileApiNoCache,
 } from "@/services/api";
 import { invalidateStoreCache } from "@/services/store-api";
+import { invalidateStoreDetailCache } from "@/services/store-data";
 
 const STORE_PRODUCT_CACHE_TTL_MS = 20_000;
 const storeProductsCache = new Map<
@@ -56,6 +57,15 @@ export type BackendProduct = {
   description?: string | null;
   id?: number | string;
   image_url?: string | null;
+  images?:
+    | (
+        | {
+            image_url?: string | null;
+            sort_order?: number | null;
+          }
+        | string
+      )[]
+    | null;
   product_id?: number | string;
   product_name?: string;
   tags?: string[] | null;
@@ -101,12 +111,14 @@ export function invalidateStoreProductCache(storeId?: string | number | null) {
   if (storeId === null || storeId === undefined || storeId === "") {
     storeProductsCache.clear();
     inflightStoreProductsRequests.clear();
+    invalidateStoreDetailCache();
     return;
   }
 
   const normalizedStoreId = String(storeId);
   storeProductsCache.delete(normalizedStoreId);
   inflightStoreProductsRequests.delete(normalizedStoreId);
+  invalidateStoreDetailCache(normalizedStoreId);
 }
 
 export async function fetchStoreProducts(

@@ -1,0 +1,548 @@
+================================================================================
+DETAILED ENDPOINT TESTING - VERSION 2
+================================================================================
+
+
+>>> STEP 1: Attempting to get auth token...
+Login Response:
+{
+  "success": false,
+  "error": "Invalid email or password.",
+  "message": "Invalid email or password."
+}
+
+Login failed, trying signup...
+Signup Response:
+{
+  "success": false,
+  "error": "Couldn't create account right now. Please try again.",
+  "message": "Couldn't create account right now. Please try again."
+}
+Extracted Token: 
+
+
+================================================================================
+TEST 1: POST /stores - Create Store with Auth
+================================================================================
+Request:
+POST http://192.168.100.69:5051/stores
+Headers:
+  Content-Type: application/json
+  (NO Authorization header - testing auth requirement)
+
+Body:
+{
+  "store_name": "Test Store",
+  "category": "Electronics",
+  "address": "123 Main St",
+  "latitude": 6.5,
+  "longitude": 3.5
+}
+
+Response:
+{
+  "success": false,
+  "error": "Not authenticated",
+  "message": "Not authenticated"
+}
+Store ID extracted: 
+
+
+================================================================================
+TEST 2: GET /stores - List Stores with lat/lng parameters
+================================================================================
+Request:
+GET http://192.168.100.69:5051/stores?lat=6.5&lng=3.5
+
+Response:
+{
+  "message": "Stores fetched successfully",
+  "stores": [
+    {
+      "id": 29,
+      "store_name": "Sangotedo Living Store",
+      "category": "Home",
+      "address": "5 Monastery Road, Sangotedo, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4617",
+      "longitude": "3.5428",
+      "phone_number": "+234 803 500 1115",
+      "image_url": "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Home and kitchen essentials in Sangotedo with value packs for new apartments and family homes. [Neara Lagos Seed]",
+      "distance_km": 6.363801827049306
+    },
+    {
+      "id": 15,
+      "store_name": "Lekki Fresh Basket",
+      "category": "Grocery",
+      "address": "11 Admiralty Way, Lekki Phase 1, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4471",
+      "longitude": "3.4722",
+      "phone_number": "+234 803 500 1101",
+      "image_url": "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Neighborhood grocery on Admiralty Way with daily fruit restock, breakfast staples, and same-day island dispatch. [Neara Lagos Seed]",
+      "distance_km": 6.635855837174501
+    },
+    {
+      "id": 17,
+      "store_name": "Ikoyi Platter Kitchen",
+      "category": "Restaurant",
+      "address": "18 Awolowo Road, Ikoyi, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4548",
+      "longitude": "3.4384",
+      "phone_number": "+234 803 500 1103",
+      "image_url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Premium kitchen in Ikoyi serving rice bowls, grilled proteins, and office lunch trays with fast dispatch. [Neara Lagos Seed]",
+      "distance_km": 8.460544779152807
+    },
+    {
+      "id": 30,
+      "store_name": "Lekki Glam Studio",
+      "category": "Beauty",
+      "address": "17 Fola Osibo Road, Lekki, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4315",
+      "longitude": "3.4565",
+      "phone_number": "+234 803 500 1116",
+      "image_url": "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Modern Lekki beauty store for premium fragrances, skincare kits, and event-ready makeup picks. [Neara Lagos Seed]",
+      "distance_km": 9.00644890404378
+    },
+    {
+      "id": 16,
+      "store_name": "Ajah Market House",
+      "category": "Grocery",
+      "address": "24 Ado Road, Ajah, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4698",
+      "longitude": "3.5852",
+      "phone_number": "+234 803 500 1102",
+      "image_url": "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Ajah family grocery with pantry packs, frozen proteins, and value-size detergents for weekly shopping. [Neara Lagos Seed]",
+      "distance_km": 9.99424386762604
+    },
+    {
+      "id": 32,
+      "store_name": "VI Tech House",
+      "category": "Electronics",
+      "address": "22 Akin Adesola Street, Victoria Island, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4311",
+      "longitude": "3.4246",
+      "phone_number": "+234 803 500 1118",
+      "image_url": "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Island tech outlet for flagship phones, charging accessories, and mobile productivity gadgets. [Neara Lagos Seed]",
+      "distance_km": 11.318027427112893
+    },
+    {
+      "id": 18,
+      "store_name": "VI Grill & Bites",
+      "category": "Restaurant",
+      "address": "7 Adeola Odeku Street, Victoria Island, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4281",
+      "longitude": "3.4219",
+      "phone_number": "+234 803 500 1104",
+      "image_url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Victoria Island quick-serve grill for shawarma, pizza slices, small chops, and chilled drinks. [Neara Lagos Seed]",
+      "distance_km": 11.763514858227822
+    },
+    {
+      "id": 23,
+      "store_name": "Gbagada Freshmart",
+      "category": "Grocery",
+      "address": "34 Gbagada Expressway, Gbagada, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5527",
+      "longitude": "3.3896",
+      "phone_number": "+234 803 500 1109",
+      "image_url": "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Everyday grocery in Gbagada with dry goods, beverages, and household supplies for busy homes. [Neara Lagos Seed]",
+      "distance_km": 13.531099851281764
+    },
+    {
+      "id": 35,
+      "store_name": "Test2 store",
+      "category": "Grocery",
+      "address": "Ogudu round about",
+      "state": null,
+      "country": null,
+      "latitude": "6.574795214183769",
+      "longitude": "3.4023520165472596",
+      "phone_number": "08033026110",
+      "image_url": null,
+      "header_images": [],
+      "description": null,
+      "distance_km": 13.621199226266395
+    },
+    {
+      "id": 37,
+      "store_name": "Store Owner's Store",
+      "category": "Grocery",
+      "address": "East coast",
+      "state": null,
+      "country": null,
+      "latitude": "6.575265020510509",
+      "longitude": "3.402261883989883",
+      "phone_number": "0812345678",
+      "image_url": "https://res.cloudinary.com/dshzbovub/image/upload/v1777925384/neara/uploads/afb7euplx1vpburbrxis.jpg",
+      "header_images": [
+        "https://res.cloudinary.com/dshzbovub/image/upload/v1777925384/neara/uploads/afb7euplx1vpburbrxis.jpg"
+      ],
+      "description": "A store for God",
+      "distance_km": 13.661023180741706
+    },
+    {
+      "id": 38,
+      "store_name": "Store Owner's Store",
+      "category": "Grocery",
+      "address": "East coast",
+      "state": null,
+      "country": null,
+      "latitude": "6.5743008180175355",
+      "longitude": "3.3983612175810833",
+      "phone_number": "08023915256",
+      "image_url": "https://res.cloudinary.com/dshzbovub/image/upload/v1777928049/neara/uploads/qo8vkvzeigzg6oaxp6qn.jpg",
+      "header_images": [
+        "https://res.cloudinary.com/dshzbovub/image/upload/v1777928049/neara/uploads/qo8vkvzeigzg6oaxp6qn.jpg"
+      ],
+      "description": "A good store",
+      "distance_km": 13.940295063015816
+    },
+    {
+      "id": 31,
+      "store_name": "Yaba Urban Threads",
+      "category": "Fashion",
+      "address": "73 Commercial Avenue, Sabo Yaba, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5152",
+      "longitude": "3.3738",
+      "phone_number": "+234 803 500 1117",
+      "image_url": "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Yaba fashion floor with campus-casual fits, sneakers, office shirts, and accessories. [Neara Lagos Seed]",
+      "distance_km": 14.044455176700456
+    },
+    {
+      "id": 25,
+      "store_name": "Ogudu Beauty Cabinet",
+      "category": "Beauty",
+      "address": "28 Ogudu Road, Ogudu, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5719",
+      "longitude": "3.3929",
+      "phone_number": "+234 803 500 1111",
+      "image_url": "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Beauty supply store with wigs, perfumes, skincare routines, and makeup for daily and event looks. [Neara Lagos Seed]",
+      "distance_km": 14.279525064055209
+    },
+    {
+      "id": 19,
+      "store_name": "Yaba Gadget Hub",
+      "category": "Electronics",
+      "address": "43 Herbert Macaulay Way, Yaba, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5095",
+      "longitude": "3.3711",
+      "phone_number": "+234 803 500 1105",
+      "image_url": "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Campus-friendly gadget store with smartphones, chargers, earbuds, and budget accessories. [Neara Lagos Seed]",
+      "distance_km": 14.279881986472539
+    },
+    {
+      "id": 20,
+      "store_name": "Surulere Style Loft",
+      "category": "Fashion",
+      "address": "56 Adeniran Ogunsanya Street, Surulere, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4969",
+      "longitude": "3.3537",
+      "phone_number": "+234 803 500 1106",
+      "image_url": "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Streetwear and casual fashion boutique in Surulere with ready-to-wear men and women collections. [Neara Lagos Seed]",
+      "distance_km": 16.16697086854943
+    },
+    {
+      "id": 34,
+      "store_name": "Surulere Bistro Spot",
+      "category": "Restaurant",
+      "address": "41 Bode Thomas Street, Surulere, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5088",
+      "longitude": "3.3529",
+      "phone_number": "+234 803 500 1120",
+      "image_url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Neighborhood bistro in Surulere serving wraps, rice bowls, pastries, and chilled beverages. [Neara Lagos Seed]",
+      "distance_km": 16.280919643248716
+    },
+    {
+      "id": 26,
+      "store_name": "Ojota Meds & Wellness",
+      "category": "Pharmacy",
+      "address": "12 Ojota Bus Stop, Ikorodu Road, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5856",
+      "longitude": "3.3792",
+      "phone_number": "+234 803 500 1112",
+      "image_url": "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Accessible Ojota pharmacy for OTC relief, immunity support, and trusted personal care products. [Neara Lagos Seed]",
+      "distance_km": 16.391555208454236
+    },
+    {
+      "id": 22,
+      "store_name": "Maryland Care Pharmacy",
+      "category": "Pharmacy",
+      "address": "9 Mobolaji Bank Anthony Way, Maryland, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5741",
+      "longitude": "3.3677",
+      "phone_number": "+234 803 500 1108",
+      "image_url": "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Licensed neighborhood pharmacy with family care, vitamins, first aid, and wellness essentials. [Neara Lagos Seed]",
+      "distance_km": 16.777999082884634
+    },
+    {
+      "id": 28,
+      "store_name": "Mushin Canteen Express",
+      "category": "Restaurant",
+      "address": "66 Agege Motor Road, Mushin, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5336",
+      "longitude": "3.3507",
+      "phone_number": "+234 803 500 1114",
+      "image_url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Busy Mushin kitchen with jollof combos, snacks, and drinks tailored for lunch-hour rush. [Neara Lagos Seed]",
+      "distance_km": 16.91198624507644
+    },
+    {
+      "id": 21,
+      "store_name": "Ikeja Digital Point",
+      "category": "Electronics",
+      "address": "19 Obafemi Awolowo Way, Ikeja, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.6031",
+      "longitude": "3.3515",
+      "phone_number": "+234 803 500 1107",
+      "image_url": "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Computer Village-adjacent outlet for phones, earbuds, power banks, and daily tech essentials. [Neara Lagos Seed]",
+      "distance_km": 20.013472634101724
+    },
+    {
+      "id": 33,
+      "store_name": "Ikeja HealthPlus Pharmacy",
+      "category": "Pharmacy",
+      "address": "31 Toyin Street, Ikeja, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.5969",
+      "longitude": "3.3432",
+      "phone_number": "+234 803 500 1119",
+      "image_url": "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Ikeja pharmacy with family medication support, wellness supplements, and first aid products. [Neara Lagos Seed]",
+      "distance_km": 20.399368592411264
+    },
+    {
+      "id": 24,
+      "store_name": "Festac Home Essentials",
+      "category": "Home",
+      "address": "15 23 Road, Festac Town, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.4692",
+      "longitude": "3.2825",
+      "phone_number": "+234 803 500 1110",
+      "image_url": "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1484101403633-562f891dc89a?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Festac home store offering cookware, bedsheets, cleaning kits, and compact storage solutions. [Neara Lagos Seed]",
+      "distance_km": 24.27299341779357
+    },
+    {
+      "id": 27,
+      "store_name": "Alimosho Daily Grocery",
+      "category": "Grocery",
+      "address": "21 Egbeda-Idimu Road, Alimosho, Lagos",
+      "state": "Lagos",
+      "country": "Nigeria",
+      "latitude": "6.6095",
+      "longitude": "3.2954",
+      "phone_number": "+234 803 500 1113",
+      "image_url": "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80",
+      "header_images": [
+        "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1200&q=80"
+      ],
+      "description": "Community-centered grocery in Alimosho with affordable staples, snacks, and cleaning products. [Neara Lagos Seed]",
+      "distance_km": 25.672765815373914
+    }
+  ]
+}
+Using Store ID for next test: 1
+
+
+================================================================================
+TEST 3: GET /stores/:id - Get Specific Store
+================================================================================
+Request:
+GET http://192.168.100.69:5051/stores/1
+
+Response:
+{
+  "success": false,
+  "error": "Store not found",
+  "message": "Store not found"
+}
+
+
+================================================================================
+TEST 4: POST /products - Create Product
+================================================================================
+Request:
+POST http://192.168.100.69:5051/products
+Content-Type: application/json
+
+Body:
+{
+  "store_id": "1",
+  "name": "Test Product",
+  "description": "A test product",
+  "price": 99.99,
+  "category": "Electronics",
+  "stock_quantity": 10
+}
+
+Response:
+{
+  "success": false,
+  "error": "Not authenticated",
+  "message": "Not authenticated"
+}
+
+
+================================================================================
+TEST 5: GET /search?q=test - Search with Query
+================================================================================
+Request:
+GET http://192.168.100.69:5051/search?q=test
+
+Response:
+{
+  "success": false,
+  "error": "Something went wrong",
+  "message": "Something went wrong",
+  "results": []
+}
+
+
+================================================================================
+TEST 6: GET /chats/conversations - List Conversations
+================================================================================
+Request:
+GET http://192.168.100.69:5051/chats/conversations
+Headers: (NO Authorization - testing auth requirement)
+
+Response:
+{
+  "success": false,
+  "error": "Not authenticated",
+  "message": "Not authenticated"
+}
+
+
+================================================================================
+TEST 7: POST /notifications/register-token - Register Token
+================================================================================
+Request:
+POST http://192.168.100.69:5051/notifications/register-token
+Content-Type: application/json
+
+Body:
+{
+  "token": "test_fcm_token_123456789",
+  "platform": "ios",
+  "device_id": "device_test_123"
+}
+
+Response:
+{
+  "success": false,
+  "error": "Not authenticated",
+  "message": "Not authenticated"
+}
+
+
+================================================================================
+END OF TESTS
+================================================================================

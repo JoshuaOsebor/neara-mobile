@@ -2,6 +2,15 @@ import type { Href } from "expo-router";
 
 import type { MobileUser } from "@/services/mobile-session";
 
+type StoreSetupFields = {
+  address?: string | null;
+  category?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  storeId?: string | null;
+  storeName?: string | null;
+};
+
 function hasStoreModeAccess(session: MobileUser) {
   return (
     session.isStoreOwner ||
@@ -12,18 +21,29 @@ function hasStoreModeAccess(session: MobileUser) {
   );
 }
 
-export function isStoreSetupComplete(session: MobileUser) {
-  const hasStoreId = Boolean(String(session.primaryStoreId || "").trim());
-  const hasName = Boolean(session.primaryStoreName.trim());
-  const hasCategory = Boolean(session.primaryStoreCategory.trim());
-  const hasAddress = Boolean(session.primaryStoreAddress.trim());
+export function hasCompletedStoreSetup(fields: StoreSetupFields) {
+  const hasStoreId = Boolean(String(fields.storeId || "").trim());
+  const hasName = Boolean(String(fields.storeName || "").trim());
+  const hasCategory = Boolean(String(fields.category || "").trim());
+  const hasAddress = Boolean(String(fields.address || "").trim());
   const hasPin =
-    typeof session.primaryStoreLatitude === "number" &&
-    Number.isFinite(session.primaryStoreLatitude) &&
-    typeof session.primaryStoreLongitude === "number" &&
-    Number.isFinite(session.primaryStoreLongitude);
+    typeof fields.latitude === "number" &&
+    Number.isFinite(fields.latitude) &&
+    typeof fields.longitude === "number" &&
+    Number.isFinite(fields.longitude);
 
   return hasStoreId && hasName && hasCategory && hasAddress && hasPin;
+}
+
+export function isStoreSetupComplete(session: MobileUser) {
+  return hasCompletedStoreSetup({
+    address: session.primaryStoreAddress,
+    category: session.primaryStoreCategory,
+    latitude: session.primaryStoreLatitude,
+    longitude: session.primaryStoreLongitude,
+    storeId: session.primaryStoreId,
+    storeName: session.primaryStoreName,
+  });
 }
 
 export function resolveMyStoreHref(session: MobileUser): Href {
@@ -38,7 +58,7 @@ export function resolveMyStoreHref(session: MobileUser): Href {
   }
 
   if (!isStoreSetupComplete(session)) {
-    return `/store/edit?store=${primaryStoreId}` as Href;
+    return `/store/edit?store=${primaryStoreId}&setup=1` as Href;
   }
 
   return `/store/${primaryStoreId}` as Href;

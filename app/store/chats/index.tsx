@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -25,6 +26,23 @@ import {
 } from "@/services/chat-api";
 import { useMobileSession } from "@/services/mobile-session";
 import { resolveMyStoreHref } from "@/services/store-navigation";
+
+function getOwnerConversationStatus(
+  conversation: ChatConversationSummary,
+): string {
+  if (
+    typeof conversation.last_message_sender_id === "number" &&
+    conversation.last_message_sender_id === conversation.owner_id
+  ) {
+    return "Replied";
+  }
+
+  if (conversation.last_message) {
+    return "Awaiting your reply";
+  }
+
+  return "Awaiting your reply";
+}
 
 export default function StoreChatsScreen() {
   const router = useRouter();
@@ -176,36 +194,39 @@ export default function StoreChatsScreen() {
               ) : null}
               {!isLoading && !errorMessage && conversations.length === 0 ? (
                 <EmptyCard
+                  icon="💬"
                   title="No conversations yet"
                   detail={`Customer messages will appear here when shoppers contact ${storeName}.`}
                 />
               ) : null}
               {conversations.map((conversation) => (
-                <TouchableOpacity
+                <Pressable
                   key={conversation.id}
-                  activeOpacity={0.85}
                   onPress={() =>
                     router.push(
                       `/chat/${conversation.store_id}?conversationId=${conversation.id}&role=owner`,
                     )
                   }
-                  style={styles.card}
+                  style={({ pressed }) => [
+                    styles.card,
+                    pressed && styles.cardPressed,
+                  ]}
                 >
                   <View style={styles.cardHeader}>
-                    <Text style={styles.customerName}>
-                      {conversation.user_name}
-                    </Text>
+                    <View style={styles.customerRow}>
+                      <Text style={styles.customerName}>
+                        {conversation.user_name}
+                      </Text>
+                    </View>
                     <Text style={styles.statusText}>
-                      {conversation.unread_count > 0
-                        ? `${conversation.unread_count} unread`
-                        : "Awaiting reply"}
+                      {getOwnerConversationStatus(conversation)}
                     </Text>
                   </View>
                   <Text style={styles.preview}>
                     {conversation.last_message ||
                       "Open this conversation to view messages."}
                   </Text>
-                </TouchableOpacity>
+                </Pressable>
               ))}
             </View>
           </ScreenCard>
@@ -317,11 +338,21 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 8,
   },
+  cardPressed: {
+    backgroundColor: "rgba(255,255,255,0.07)",
+    borderColor: "rgba(255,255,255,0.14)",
+  },
   cardHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+  },
+  customerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
   },
   customerName: {
     color: theme.colors.text,

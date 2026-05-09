@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type ReactNode } from "react";
 import {
   Animated,
   Easing,
@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
+import { ProductImageGallery } from "@/components/ui/product-image-gallery";
 import { RemoteProductImage } from "@/components/ui/remote-product-image";
 import { theme } from "@/constants/theme";
 
@@ -26,7 +27,10 @@ type SearchResultCardProps = {
   animationTriggerKey?: string;
   category?: string;
   distance?: string;
+  highlightQuery?: string;
   image?: string | null;
+  images?: string[];
+  onImagePress?: (imageUrl: string, index: number) => void;
   onPress: () => void;
   primaryText: string;
   secondaryText?: string;
@@ -40,7 +44,10 @@ function SearchResultCardComponent({
   animationTriggerKey,
   category,
   distance,
+  highlightQuery,
   image,
+  images,
+  onImagePress,
   onPress,
   primaryText,
   secondaryText,
@@ -57,6 +64,7 @@ function SearchResultCardComponent({
     new Animated.Value(animationTriggerKey ? 26 : 0),
   ).current;
   const hasSecondaryText = Boolean(secondaryText?.trim());
+  const normalizedHighlightQuery = String(highlightQuery || "").trim();
   const visibleVariants = variants.length
     ? variants
     : [
@@ -65,6 +73,33 @@ function SearchResultCardComponent({
           label: "Open store",
         },
       ];
+
+  const renderHighlightedLabel = (value: string): ReactNode => {
+    if (!normalizedHighlightQuery) {
+      return value;
+    }
+
+    const lowerValue = String(value || "").toLowerCase();
+    const lowerQuery = normalizedHighlightQuery.toLowerCase();
+    const matchStartIndex = lowerValue.indexOf(lowerQuery);
+
+    if (matchStartIndex < 0) {
+      return value;
+    }
+
+    const matchEndIndex = matchStartIndex + lowerQuery.length;
+    const before = value.slice(0, matchStartIndex);
+    const match = value.slice(matchStartIndex, matchEndIndex);
+    const after = value.slice(matchEndIndex);
+
+    return (
+      <>
+        {before}
+        <Text style={styles.highlightText}>{match}</Text>
+        {after}
+      </>
+    );
+  };
 
   useEffect(() => {
     if (!animationTriggerKey) {
@@ -124,10 +159,21 @@ function SearchResultCardComponent({
         ]}
       >
         <View style={[styles.inner, isSmallScreen ? styles.innerSmall : null]}>
-          <RemoteProductImage
-            style={[styles.image, isSmallScreen ? styles.imageSmall : null]}
-            uri={image}
-          />
+          {images && images.length > 0 ? (
+            <ProductImageGallery
+              images={images}
+              onImagePress={onImagePress}
+              productId={`search-${primaryText}`}
+              size="medium"
+              showDots={false}
+              style={[styles.imageWrap, isSmallScreen ? styles.imageWrapSmall : null]}
+            />
+          ) : (
+            <RemoteProductImage
+              style={[styles.image, isSmallScreen ? styles.imageSmall : null]}
+              uri={image}
+            />
+          )}
 
           <View style={styles.content}>
             <View
@@ -144,7 +190,7 @@ function SearchResultCardComponent({
                     isSmallScreen ? styles.primaryTextSmall : null,
                   ]}
                 >
-                  {primaryText}
+                  {renderHighlightedLabel(primaryText)}
                 </Text>
 
                 {hasSecondaryText ? (
@@ -155,7 +201,7 @@ function SearchResultCardComponent({
                       isSmallScreen ? styles.secondaryTextSmall : null,
                     ]}
                   >
-                    {secondaryText}
+                    {renderHighlightedLabel(secondaryText || "")}
                   </Text>
                 ) : null}
 
@@ -262,6 +308,12 @@ const styles = StyleSheet.create({
   imageSmall: {
     borderRadius: 12,
     height: 50,
+    width: 50,
+  },
+  imageWrap: {
+    width: 56,
+  },
+  imageWrapSmall: {
     width: 50,
   },
   content: {
@@ -376,5 +428,9 @@ const styles = StyleSheet.create({
   },
   variantValueNarrow: {
     width: 50,
+  },
+  highlightText: {
+    color: "#9CC5FF",
+    fontWeight: "900",
   },
 });

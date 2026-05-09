@@ -1,4 +1,4 @@
-import { requestMobileApi } from "@/services/api";
+import { requestMobileApi, requestMobileApiNoCache } from "@/services/api";
 
 const CHAT_CACHE_TTL_MS = 12_000;
 
@@ -274,10 +274,12 @@ async function requireChatRequest<T>(
   options: {
     body?: Record<string, string | number | boolean | null>;
     method?: "GET" | "POST";
+    noCache?: boolean;
     token: string;
   },
 ) {
-  return requestMobileApi<T>(path, {
+  const request = options.noCache ? requestMobileApiNoCache : requestMobileApi;
+  return request<T>(path, {
     body: options.body,
     method: options.method,
     token: options.token,
@@ -287,9 +289,16 @@ async function requireChatRequest<T>(
 export async function fetchChatConversations(
   token: string,
   role: "owner" | "user",
+  options?: {
+    force?: boolean;
+  },
 ) {
   cleanupChatCaches();
   const cacheKey = buildChatCacheKey(token, `list:${role}`);
+  if (options?.force) {
+    conversationListCache.delete(cacheKey);
+    inflightConversationListRequests.delete(cacheKey);
+  }
   const cached = conversationListCache.get(cacheKey);
 
   if (cached && cached.expiresAt > Date.now()) {
@@ -303,10 +312,12 @@ export async function fetchChatConversations(
   }
 
   const request = (async () => {
+    const cacheBust = options?.force ? `&t=${Date.now()}` : "";
     const result = await requireChatRequest<ApiEnvelope<ChatListResponse>>(
-      `/chats?role=${role}`,
+      `/chats?role=${role}${cacheBust}`,
       {
         method: "GET",
+        noCache: Boolean(options?.force),
         token,
       },
     );
@@ -517,6 +528,7 @@ export async function sendStoreChatMessage(
         ? "We couldn't send your message right now."
         : result.error,
       ok: false as const,
+      sentMessage: null,
       status: result.status,
       url: result.url,
       user: result.ok ? (payload?.user ?? null) : null,
@@ -531,6 +543,7 @@ export async function sendStoreChatMessage(
   return {
     conversation: payload.conversation,
     ok: true as const,
+    sentMessage: payload.sent_message ?? null,
     status: result.status,
     url: result.url,
     user: payload.user ?? null,
@@ -561,6 +574,7 @@ export async function sendConversationChatMessage(
         ? "We couldn't send your reply right now."
         : result.error,
       ok: false as const,
+      sentMessage: null,
       status: result.status,
       url: result.url,
       user: result.ok ? (payload?.user ?? null) : null,
@@ -575,6 +589,7 @@ export async function sendConversationChatMessage(
   return {
     conversation: payload.conversation,
     ok: true as const,
+    sentMessage: payload.sent_message ?? null,
     status: result.status,
     url: result.url,
     user: payload.user ?? null,
@@ -610,6 +625,7 @@ export async function markConversationRead(
 
   invalidateChatCache({
     conversationId,
+    role: payload.conversation.viewer_role,
     token,
   });
 

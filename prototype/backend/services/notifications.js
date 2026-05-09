@@ -3,6 +3,7 @@ const { notifications } = require("../config/env");
 const EXPO_PUSH_API_URL = "https://exp.host/--/api/v2/push/send";
 
 const PUSH_EVENT_TYPES = Object.freeze({
+  CHAT_MESSAGE: "chat_message",
   NEW_CUSTOMER_MESSAGE: "new_customer_message",
   SAVED_STORE_ACTIVITY: "saved_store_activity",
   STORE_SETUP_COMPLETE: "store_setup_complete",
@@ -11,11 +12,15 @@ const PUSH_EVENT_TYPES = Object.freeze({
 });
 
 function isExpoPushToken(value) {
-  return /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(String(value || "").trim());
+  return /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(
+    String(value || "").trim(),
+  );
 }
 
 function normalizePushPlatform(value) {
-  const normalized = String(value || "").trim().toLowerCase();
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
   return normalized === "android" || normalized === "ios" ? normalized : null;
 }
 
@@ -78,7 +83,12 @@ async function markPushTokenDeliverySuccess(client, pushTokenId) {
   );
 }
 
-async function markPushTokenDeliveryFailure(client, pushTokenId, reason, options = {}) {
+async function markPushTokenDeliveryFailure(
+  client,
+  pushTokenId,
+  reason,
+  options = {},
+) {
   const nextStatus = options.invalidate ? "invalid" : "error";
 
   await client.query(

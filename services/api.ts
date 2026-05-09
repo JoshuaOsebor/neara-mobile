@@ -1,9 +1,11 @@
 import { Platform } from "react-native";
 
-const REQUEST_TIMEOUT_MS = 8000;
-const DISCOVERY_TIMEOUT_MS = 2500;
+const REQUEST_TIMEOUT_MS = 20000;
+const UPLOAD_TIMEOUT_MS = 120000;
+const DISCOVERY_TIMEOUT_MS = 7000;
 const GET_DEDUPE_WINDOW_MS = 4000;
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const RETRY_BACKOFF_BASE_MS = 1200;
 const RUNTIME_IS_DEV = typeof __DEV__ !== "undefined" ? __DEV__ : false;
 const CONFIG_ERROR_MESSAGE = "Neara is not ready yet. Please try again later.";
 const INVALID_PAYLOAD_MESSAGE =
@@ -85,7 +87,7 @@ export function toFriendlyNetworkError(error: unknown) {
     normalizedMessage.includes("fetch failed") ||
     normalizedMessage.includes("load failed")
   ) {
-    return "We couldn't connect right now. Check your connection and try again.";
+    return "Neara backend isn't reachable right now. Make sure the backend is running and try again.";
   }
 
   return "Something went wrong. Please try again.";
@@ -159,6 +161,14 @@ function sanitizeBackendErrorMessage(status: number, message?: string | null) {
     lowercaseMessage.includes("permission")
   ) {
     return "Your account doesn't have access to that.";
+  }
+
+  if (
+    lowercaseMessage.includes("payment is still processing") ||
+    lowercaseMessage.includes("payment pending") ||
+    lowercaseMessage.includes("couldn't confirm this payment yet")
+  ) {
+    return "Payment received may take a moment to confirm. If you have paid, tap Confirm payment or refresh the app.";
   }
 
   if (lowercaseMessage.includes("push token")) {
@@ -317,11 +327,76 @@ function isRetryableStatus(status: number) {
   return RETRYABLE_STATUSES.has(status);
 }
 
-function buildHttpStatusErrorMessage(status: number, fallback?: string | null) {
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getRetryPlan(method: RequestOptions["method"]) {
+  if (method === "GET") {
+    return {
+      maxAttempts: 5,
+      maxTotalDurationMs: 65000,
+    };
+  }
+
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
+    return {
+      maxAttempts: 2,
+      maxTotalDurationMs: 45000,
+    };
+  }
+
+  return {
+    maxAttempts: 1,
+    maxTotalDurationMs: 25000,
+  };
+}
+
+function buildRetryBackoffMs(attemptIndex: number) {
+  const retryAttempt = Math.max(0, attemptIndex);
+  const exponentialDelay = RETRY_BACKOFF_BASE_MS * 2 ** retryAttempt;
+  const jitter = Math.round(Math.random() * 300);
+  return Math.min(6000, exponentialDelay + jitter);
+}
+
+function normalizeBackendErrorCode(code?: string | null) {
+  return String(code || "")
+    .trim()
+    .toUpperCase();
+}
+
+function buildHttpStatusErrorMessage(
+  status: number,
+  fallback?: string | null,
+  code?: string | null,
+) {
+  const normalizedCode = normalizeBackendErrorCode(code);
   const normalizedFallback = sanitizeBackendErrorMessage(status, fallback);
+
+  if (
+    normalizedCode === "PAY_STORE_VERIFY_PENDING" ||
+    normalizedCode === "PAY_PRO_VERIFY_PENDING"
+  ) {
+    return "Payment received may take a moment to confirm. If you have paid, tap Confirm payment or refresh the app.";
+  }
+
+  if (normalizedCode.includes("AUTH_SESSION_EXPIRED")) {
+    return "Log in again to continue.";
+  }
+
+  if (
+    normalizedCode.includes("NOT_OWNER") ||
+    normalizedCode.includes("FORBIDDEN")
+  ) {
+    return "Your account doesn't have access to that.";
+  }
 
   if (normalizedFallback) {
     return normalizedFallback;
+  }
+
+  if (status === 402) {
+    return "Payment received may take a moment to confirm. If you have paid, tap Confirm payment or refresh the app.";
   }
 
   if (status === 400 || status === 422) {
@@ -364,6 +439,7 @@ type RequestOptions = {
   query?: URLSearchParams;
   token?: string | null;
   bypassCache?: boolean;
+  timeoutMs?: number;
 };
 
 async function executeMobileApiRequest<T>({
@@ -372,11 +448,13 @@ async function executeMobileApiRequest<T>({
   isJsonBody = true,
   method = "GET",
   path,
+  timeoutMs: overrideTimeoutMs,
   query,
   token,
   bypassCache = false,
 }: RequestOptions): Promise<MobileApiResult<T>> {
   const requestPath = normalizeApiPath(path);
+  const requestStartedAt = Date.now();
 
   // Add cache busting timestamp when bypassing cache
   let finalQuery = query;
@@ -393,18 +471,24 @@ async function executeMobileApiRequest<T>({
   );
 
   let lastNetworkError = "We couldn't connect right now. Please try again.";
+  const retryPlan = getRetryPlan(method);
 
   for (const [candidateIndex, apiBase] of candidates.entries()) {
-    const maxAttempts = method === "GET" ? 2 : 1;
+    const maxAttempts = retryPlan.maxAttempts;
 
     for (let attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex += 1) {
+      if (Date.now() - requestStartedAt >= retryPlan.maxTotalDurationMs) {
+        break;
+      }
+
       const controller = new AbortController();
       const timeoutMs =
-        candidateIndex === 0 &&
+        overrideTimeoutMs ??
+        (candidateIndex === 0 &&
         attemptIndex === 0 &&
         readCachedBaseUrl(requestPath) === apiBase
           ? REQUEST_TIMEOUT_MS
-          : DISCOVERY_TIMEOUT_MS;
+          : DISCOVERY_TIMEOUT_MS);
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const url = `${apiBase}${requestPath}${queryString}`;
 
@@ -417,8 +501,10 @@ async function executeMobileApiRequest<T>({
         };
 
         if (bypassCache) {
-          requestHeaders["Cache-Control"] = "no-cache";
+          requestHeaders["Cache-Control"] =
+            "no-store, no-cache, must-revalidate, proxy-revalidate";
           requestHeaders["Pragma"] = "no-cache";
+          requestHeaders["Expires"] = "0";
         }
 
         const response = await fetch(url, {
@@ -430,6 +516,7 @@ async function executeMobileApiRequest<T>({
               : isJsonBody
                 ? JSON.stringify(body)
                 : (body as BodyInit),
+          ...(bypassCache ? { cache: "no-store" as RequestCache } : {}),
           signal: controller.signal,
         });
 
@@ -470,6 +557,16 @@ async function executeMobileApiRequest<T>({
             attemptIndex + 1 < maxAttempts &&
             isRetryableStatus(response.status)
           ) {
+            const remainingBudgetMs =
+              retryPlan.maxTotalDurationMs - (Date.now() - requestStartedAt);
+
+            if (remainingBudgetMs <= 0) {
+              break;
+            }
+
+            await sleep(
+              Math.min(buildRetryBackoffMs(attemptIndex), remainingBudgetMs),
+            );
             continue;
           }
 
@@ -483,6 +580,9 @@ async function executeMobileApiRequest<T>({
               response.status,
               parsed.data && typeof parsed.data === "object"
                 ? parsed.data.error || parsed.data.message
+                : undefined,
+              parsed.data && typeof parsed.data === "object"
+                ? parsed.data.code
                 : undefined,
             ),
             ok: false as const,
@@ -522,6 +622,19 @@ async function executeMobileApiRequest<T>({
       } catch (error) {
         clearTimeout(timeout);
         lastNetworkError = toFriendlyNetworkError(error);
+
+        if (attemptIndex + 1 < maxAttempts) {
+          const remainingBudgetMs =
+            retryPlan.maxTotalDurationMs - (Date.now() - requestStartedAt);
+
+          if (remainingBudgetMs <= 0) {
+            break;
+          }
+
+          await sleep(
+            Math.min(buildRetryBackoffMs(attemptIndex), remainingBudgetMs),
+          );
+        }
       }
     }
   }
@@ -668,6 +781,7 @@ export async function requestMobileApiFormData<T>(
     method: options.method,
     path,
     query: options.query,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
     token: options.token,
   });
 }

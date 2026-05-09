@@ -37,6 +37,7 @@ export type SearchCardRecord = {
   category: string;
   distance: string;
   image: string | null;
+  images: string[];
   key: string;
   latitude: number | null;
   longitude: number | null;
@@ -45,6 +46,12 @@ export type SearchCardRecord = {
   store: string;
   storeId: string;
   variants: SearchCardVariant[];
+};
+
+export type SearchFilters = {
+  availability?: "in_stock" | null;
+  category?: string | null;
+  distanceKm?: number | null;
 };
 
 const searchCache = new Map<
@@ -126,6 +133,7 @@ function buildSearchKey(
   query: string,
   options?: {
     coordinates?: UserCoordinates | null;
+    filters?: SearchFilters;
     limit?: number;
     preview?: boolean;
   },
@@ -138,6 +146,15 @@ function buildSearchKey(
     normalizeQuery(query),
     options?.preview ? "preview" : "full",
     typeof options?.limit === "number" ? String(options.limit) : "default",
+    String(options?.filters?.category || "")
+      .trim()
+      .toLowerCase() || "all-categories",
+    options?.filters?.availability === "in_stock"
+      ? "in-stock"
+      : "all-availability",
+    typeof options?.filters?.distanceKm === "number"
+      ? `distance-${options.filters.distanceKm}`
+      : "distance-any",
     latitude,
     longitude,
   ].join(":");
@@ -207,6 +224,7 @@ export function groupSearchResultCards(items: SearchResultRecord[]) {
         category: item.category,
         distance: item.distance,
         image: item.image,
+        images: item.image ? [item.image] : [],
         key,
         latitude: item.latitude,
         longitude: item.longitude,
@@ -256,6 +274,7 @@ export async function loadSearchResults(
   query: string,
   options?: {
     coordinates?: UserCoordinates | null;
+    filters?: SearchFilters;
     limit?: number;
     preview?: boolean;
   },

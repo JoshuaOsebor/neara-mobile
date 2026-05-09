@@ -21,6 +21,11 @@ let lastHandledNotificationResponseId: string | null = null;
 let lastSuccessfulRegistrationKey: string | null = null;
 let notificationReceivedSubscription: Subscription | null = null;
 let notificationResponseSubscription: Subscription | null = null;
+let pushTokenRefreshSubscription: Subscription | null = null;
+let activePushRegistrationContext: {
+  authToken: string;
+  userId: string;
+} | null = null;
 let pendingNotificationResponse: NotificationResponse | null = null;
 
 const notificationReceivedListeners = new Set<
@@ -186,7 +191,55 @@ export function resolveNotificationTargetPath(response: NotificationResponse) {
     (value) => typeof value === "string" && value.trim().startsWith("/"),
   );
 
-  return typeof candidate === "string" ? candidate.trim() : null;
+  if (typeof candidate === "string") {
+    return candidate.trim();
+  }
+
+  const eventType = String(
+    (rawData.event_type as string | undefined) ||
+      (rawData.eventType as string | undefined) ||
+      "",
+  )
+    .trim()
+    .toLowerCase();
+  const conversationId = Number.parseInt(
+    String(
+      (rawData.conversation_id as string | number | undefined) ||
+        (rawData.conversationId as string | number | undefined) ||
+        "",
+    ),
+    10,
+  );
+  const storeId = Number.parseInt(
+    String(
+      (rawData.store_id as string | number | undefined) ||
+        (rawData.storeId as string | number | undefined) ||
+        "",
+    ),
+    10,
+  );
+
+  if (eventType === "chat_message") {
+    if (Number.isInteger(storeId) && storeId > 0) {
+      if (Number.isInteger(conversationId) && conversationId > 0) {
+        return `/chat/${storeId}?conversationId=${conversationId}`;
+      }
+
+      return `/chat/${storeId}`;
+    }
+
+    return "/(tabs)/chats";
+  }
+
+  if (eventType === "store_setup_complete") {
+    if (Number.isInteger(storeId) && storeId > 0) {
+      return `/store/${storeId}`;
+    }
+
+    return "/(tabs)/home";
+  }
+
+  return null;
 }
 
 async function requestPushRegistration() {
@@ -255,6 +308,10 @@ export async function syncPushTokenForAuthenticatedSession(params: {
   userId: string;
 }) {
   const { authToken, userId } = params;
+  activePushRegistrationContext = {
+    authToken,
+    userId,
+  };
 
   await initializeNotificationLifecycle();
 
@@ -295,6 +352,47 @@ export async function syncPushTokenForAuthenticatedSession(params: {
 
   lastSuccessfulRegistrationKey = registrationKey;
 
+  if (!pushTokenRefreshSubscription) {
+    pushTokenRefreshSubscription = Notifications.addPushTokenListener(
+      (nextToken) => {
+        const context = activePushRegistrationContext;
+
+        if (!context) {
+          return;
+        }
+
+        const tokenValue = String(nextToken?.data || "").trim();
+
+        if (!tokenValue) {
+          return;
+        }
+
+        void (async () => {
+          const deviceId = await getInstallationId();
+          const result = await registerPushTokenWithBackend(context.authToken, {
+            device_id: deviceId,
+            platform: Platform.OS as PushPlatform,
+            token: tokenValue,
+          });
+
+          if (!result.ok) {
+            console.warn(
+              "[notifications] push token refresh registration failed",
+              {
+                reason: result.error,
+                status: result.status,
+                userId: context.userId,
+              },
+            );
+            return;
+          }
+
+          lastSuccessfulRegistrationKey = `${context.userId}:${tokenValue}`;
+        })();
+      },
+    );
+  }
+
   return {
     ok: true as const,
     skipped: false as const,
@@ -304,6 +402,7 @@ export async function syncPushTokenForAuthenticatedSession(params: {
 
 export function resetPushTokenRegistrationState() {
   lastSuccessfulRegistrationKey = null;
+  activePushRegistrationContext = null;
 }
 
 export function disposeNotificationLifecycle() {
@@ -311,9 +410,12 @@ export function disposeNotificationLifecycle() {
   notificationReceivedSubscription = null;
   notificationResponseSubscription?.remove();
   notificationResponseSubscription = null;
+  pushTokenRefreshSubscription?.remove();
+  pushTokenRefreshSubscription = null;
   notificationReceivedListeners.clear();
   notificationResponseListeners.clear();
   lifecycleInitialized = false;
   pendingNotificationResponse = null;
   lastHandledNotificationResponseId = null;
+  activePushRegistrationContext = null;
 }

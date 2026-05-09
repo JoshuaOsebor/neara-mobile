@@ -6,6 +6,11 @@ const publicStoreCache = new RouteCache({
   ttlMs: appConfig.routeCacheTtlMs,
 });
 
+const publicProductCache = new RouteCache({
+  maxEntries: 300,
+  ttlMs: appConfig.routeCacheTtlMs,
+});
+
 const searchCache = new RouteCache({
   maxEntries: 300,
   ttlMs: appConfig.routeCacheTtlMs,
@@ -19,14 +24,21 @@ function invalidateSearchCache() {
   searchCache.clear();
 }
 
+function invalidatePublicProductCaches() {
+  publicProductCache.clear();
+}
+
 function invalidatePublicReadCaches() {
   invalidatePublicStoreCaches();
+  invalidatePublicProductCaches();
   invalidateSearchCache();
 }
 
 module.exports = {
+  invalidatePublicProductCaches,
   invalidatePublicReadCaches,
   invalidatePublicStoreCaches,
+  publicProductCache,
   invalidateSearchCache,
   publicStoreCache,
   searchCache,
