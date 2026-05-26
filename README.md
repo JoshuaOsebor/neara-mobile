@@ -1,53 +1,65 @@
 # Neara Mobile
 
-Clean Expo Router foundation for a mobile app.
+Neara is a location-based marketplace mobile application designed to help users discover nearby products, stores, and services in real time.
 
-## Structure
+---
 
-- `app/` route tree with root stack and tab navigation
-- `components/` shared UI building blocks
-- `constants/` theme tokens
-- `hooks/` app hooks
-- `services/` frontend service layer
+## Features
+
+- Location-based store discovery
+- Product search and filtering
+- Store profiles
+- Real-time messaging
+- Saved stores
+- Notifications
+- Product categories and tags
+- Dark premium UI
+- Mobile-first experience
+
+---
+
+## Tech Stack
+
+- React Native
+- TypeScript
+- Expo Router
+- Firebase
+- REST APIs
+
+---
+
+## App Structure
+
+- `app/` → navigation and routing
+- `components/` → reusable UI components
+- `constants/` → app constants and theme values
+- `hooks/` → reusable hooks
+- `services/` → API and backend communication
+- `assets/` → images and static assets
+
+---
 
 ## Development
 
 ```bash
+npm install
 npm start
 ```
 
-Tabs included:
+---
 
-- Home
-- Chats
-- Saved
-- Profile
+## Vision
 
-# neara-mobile
+Neara aims to help people quickly find products and services around them while helping local businesses become more discoverable digitally.
 
-## API Configuration Contract
+---
 
-Frontend-backend calls are centralized in `services/api.ts`.
+## Project Status
 
-Set environment variables in `.env`:
+Currently in active development.
 
-- `EXPO_PUBLIC_API_ENV=development`
-- `EXPO_PUBLIC_API_URL_DEV_WEB` for web development
-- `EXPO_PUBLIC_API_URL_DEV_MOBILE` for native development
+---
 
-Resolution behavior:
+## Author
 
-- Web development uses `EXPO_PUBLIC_API_URL_DEV_WEB`.
-- Native development uses `EXPO_PUBLIC_API_URL_DEV_MOBILE`.
-- The client fails fast when the required URL for the active mode is missing.
-
-Optional for later deployment:
-
-- Set `EXPO_PUBLIC_API_ENV=production` and provide `EXPO_PUBLIC_API_URL`.
-
-Reliability guarantees from the shared client:
-
-- One request pipeline for headers, timeout, JSON parsing, and HTTP/network error handling.
-- Development logging of resolved candidates and selected working base URL.
-- Explicit failure when no valid API base URL is available.
-- Malformed or empty-success payloads are surfaced as API errors instead of silent empty-data success.
+Joshua Osebor
