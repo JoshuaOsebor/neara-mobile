@@ -56,7 +56,7 @@ function QuickLink({
   label,
 }: {
   description: string;
-  href: "/admin/stores" | "/admin/users";
+  href: "/admin/stores" | "/admin/users" | "/admin/notifications";
   label: string;
 }) {
   const router = useRouter();
@@ -205,6 +205,11 @@ export default function AdminOverviewScreen() {
                 href="/admin/users"
                 label="Manage Users"
                 description="View access and roles."
+              />
+              <QuickLink
+                href="/admin/notifications"
+                label="Send Notification"
+                description="Message people's phones."
               />
             </View>
           </ScreenCard>

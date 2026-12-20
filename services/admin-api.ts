@@ -193,3 +193,67 @@ export async function fetchAdminUsers(token: string) {
     users: result.data.users,
   };
 }
+
+// --- Push notifications ----------------------------------------------------
+
+export type NotificationAudience =
+  | "all"
+  | "customers"
+  | "store_owners"
+  | "pro"
+  | "email";
+
+export type AudienceCounts = Record<
+  Exclude<NotificationAudience, "email">,
+  { reachable: number; users: number }
+>;
+
+export async function fetchNotificationAudiences(token: string) {
+  const result = await requestMobileApi<{
+    data?: { audiences?: AudienceCounts };
+  }>("/notifications/admin/audiences", { method: "GET", token });
+
+  if (!result.ok || !result.data?.data?.audiences) {
+    return invalidResponse(
+      result.ok ? "We couldn't count recipients." : result.error,
+    );
+  }
+
+  return { audiences: result.data.data.audiences, ok: true as const };
+}
+
+export async function sendAdminNotification(
+  token: string,
+  payload: {
+    audience: NotificationAudience;
+    body: string;
+    email?: string;
+    path?: string;
+    title: string;
+  },
+) {
+  const result = await requestMobileApi<{
+    data?: { result?: { deliveredCount: number; recipientCount: number } };
+    message?: string;
+  }>("/notifications/admin/send", {
+    body: {
+      audience: payload.audience,
+      body: payload.body,
+      email: payload.email ?? null,
+      path: payload.path ?? null,
+      title: payload.title,
+    },
+    method: "POST",
+    token,
+  });
+
+  if (!result.ok) {
+    return invalidResponse(result.error);
+  }
+
+  return {
+    message: result.data?.message || "Sent.",
+    ok: true as const,
+    result: result.data?.data?.result ?? null,
+  };
+}

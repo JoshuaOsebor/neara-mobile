@@ -12,6 +12,7 @@ const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/stores", label: "Manage Stores" },
   { href: "/admin/users", label: "Manage Users" },
+  { href: "/admin/notifications", label: "Notifications" },
 ] as const;
 
 export function AdminNav() {

@@ -96,6 +96,10 @@ module.exports = {
     webhookSecret: readEnv("PAYMENT_WEBHOOK_SECRET"),
   },
   notifications: {
+    // Shared secret a scheduler (e.g. cron-job.org or a Render cron job)
+    // sends to run the timed reminders. Unset = scheduled reminders disabled.
+    cronSecret: readEnv("CRON_SECRET"),
+    expiryReminderDays: readInt("NOTIFICATION_EXPIRY_REMINDER_DAYS", 3),
     expoAccessToken: readEnv("EXPO_ACCESS_TOKEN"),
     productReminderCooldownHours: readInt(
       "NOTIFICATION_PRODUCTS_REMINDER_COOLDOWN_HOURS",

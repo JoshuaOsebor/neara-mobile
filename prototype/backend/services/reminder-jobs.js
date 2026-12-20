@@ -1,6 +1,10 @@
 const pool = require("../config/db");
 const { notifications } = require("../config/env");
-const { PUSH_EVENT_TYPES, sendPushEventToUser } = require("./notifications");
+const {
+  PUSH_EVENT_TYPES,
+  sendPushEventToUser,
+  sendPushToUsers,
+} = require("./notifications");
 
 async function findUsersNeedingProductUpdateReminder(client, limit) {
   const { rows } = await client.query(
@@ -107,6 +111,76 @@ async function sendProductUpdateReminders(options = {}) {
   }
 }
 
+/**
+ * "Your Pro / store plan ends soon" reminders, sent once per billing period:
+ * a reminder counts as already sent if one went out after the period's
+ * reminder window opened.
+ */
+async function sendExpiryReminders() {
+  const days = notifications.expiryReminderDays;
+  const client = await pool.connect();
+
+  try {
+    const pro = await client.query(
+      `
+        SELECT u.id
+        FROM users u
+        WHERE u.premium_status = TRUE
+          AND u.premium_expires_at > NOW()
+          AND u.premium_expires_at <= NOW() + make_interval(days => $1::INT)
+          AND NOT EXISTS (
+            SELECT 1 FROM notification_deliveries d
+            WHERE d.user_id = u.id
+              AND d.event_type = $2
+              AND d.status = 'sent'
+              AND d.sent_at > u.premium_expires_at - make_interval(days => $1::INT + 1)
+          )
+      `,
+      [days, PUSH_EVENT_TYPES.PRO_EXPIRING],
+    );
+    const proResult = await sendPushToUsers(client, {
+      body: "Your Neara Pro ends in a few days. Renew to keep chatting with stores.",
+      data: { path: "/account/upgrade" },
+      eventType: PUSH_EVENT_TYPES.PRO_EXPIRING,
+      title: "Neara Pro is ending soon",
+      userIds: pro.rows.map((row) => row.id),
+    });
+
+    const stores = await client.query(
+      `
+        SELECT s.owner_id
+        FROM stores s
+        WHERE s.subscription_status = 'active'
+          AND s.subscription_expires_at > NOW()
+          AND s.subscription_expires_at <= NOW() + make_interval(days => $1::INT)
+          AND NOT EXISTS (
+            SELECT 1 FROM notification_deliveries d
+            WHERE d.user_id = s.owner_id
+              AND d.event_type = $2
+              AND d.status = 'sent'
+              AND d.sent_at > s.subscription_expires_at - make_interval(days => $1::INT + 1)
+          )
+      `,
+      [days, PUSH_EVENT_TYPES.STORE_PLAN_EXPIRING],
+    );
+    const storeResult = await sendPushToUsers(client, {
+      body: "Your store plan ends in a few days. Renew so customers can still find you on the map.",
+      data: { path: "/business/store-payment" },
+      eventType: PUSH_EVENT_TYPES.STORE_PLAN_EXPIRING,
+      title: "Your store plan is ending soon",
+      userIds: stores.rows.map((row) => row.owner_id),
+    });
+
+    return {
+      pro: { candidates: pro.rowCount, ...proResult },
+      store: { candidates: stores.rowCount, ...storeResult },
+    };
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
+  sendExpiryReminders,
   sendProductUpdateReminders,
 };

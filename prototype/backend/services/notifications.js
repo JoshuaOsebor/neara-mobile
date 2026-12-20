@@ -2,10 +2,15 @@ const { notifications } = require("../config/env");
 
 const EXPO_PUSH_API_URL = "https://exp.host/--/api/v2/push/send";
 
+const EXPO_MAX_MESSAGES_PER_REQUEST = 100;
+
 const PUSH_EVENT_TYPES = Object.freeze({
+  ANNOUNCEMENT: "announcement",
   CHAT_MESSAGE: "chat_message",
   NEW_CUSTOMER_MESSAGE: "new_customer_message",
+  PRO_EXPIRING: "pro_expiring",
   SAVED_STORE_ACTIVITY: "saved_store_activity",
+  STORE_PLAN_EXPIRING: "store_plan_expiring",
   STORE_SETUP_COMPLETE: "store_setup_complete",
   TEST: "test_notification",
   UPDATE_PRODUCTS_REMINDER: "update_products_reminder",
@@ -277,6 +282,76 @@ async function sendPushEventToUser(client, params) {
   return sendPushNotifications(client, deliveries);
 }
 
+async function getActivePushTokensForUsers(client, userIds) {
+  const ids = [...new Set(userIds.map(Number))].filter(
+    (id) => Number.isInteger(id) && id > 0,
+  );
+
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const { rows } = await client.query(
+    `
+      SELECT id, user_id, token
+      FROM push_tokens
+      WHERE user_id = ANY($1::INT[])
+        AND status = 'active'
+    `,
+    [ids],
+  );
+
+  return rows.filter((row) => isExpoPushToken(row.token));
+}
+
+/**
+ * Send one notification to many people (every phone they are signed in on).
+ * Expo accepts at most 100 messages per request, so this sends in batches;
+ * one failed batch doesn't stop the rest.
+ */
+async function sendPushToUsers(client, params) {
+  const tokens = await getActivePushTokensForUsers(client, params.userIds || []);
+  const title = normalizeNotificationText(params.title, "Neara");
+  const body = normalizeNotificationText(params.body, "Neara notification");
+  const totals = {
+    attemptedCount: 0,
+    deliveredCount: 0,
+    failedBatches: 0,
+    invalidatedCount: 0,
+    recipientCount: new Set(tokens.map((row) => Number(row.user_id))).size,
+  };
+
+  for (
+    let start = 0;
+    start < tokens.length;
+    start += EXPO_MAX_MESSAGES_PER_REQUEST
+  ) {
+    const batch = tokens
+      .slice(start, start + EXPO_MAX_MESSAGES_PER_REQUEST)
+      .map((tokenRow) => ({
+        body,
+        data: params.data || {},
+        eventType: params.eventType,
+        pushTokenId: Number(tokenRow.id),
+        title,
+        token: tokenRow.token,
+        userId: Number(tokenRow.user_id),
+      }));
+
+    try {
+      const result = await sendPushNotifications(client, batch);
+      totals.attemptedCount += result.attemptedCount;
+      totals.deliveredCount += result.deliveredCount;
+      totals.invalidatedCount += result.invalidatedCount;
+    } catch {
+      totals.attemptedCount += batch.length;
+      totals.failedBatches += 1;
+    }
+  }
+
+  return totals;
+}
+
 async function registerPushTokenForUser(client, params) {
   const normalizedToken = String(params.token || "").trim();
   const normalizedPlatform = normalizePushPlatform(params.platform);
@@ -347,8 +422,10 @@ async function sendTestPushNotification(client, userId) {
 module.exports = {
   PUSH_EVENT_TYPES,
   getActivePushTokensForUser,
+  getActivePushTokensForUsers,
   isExpoPushToken,
   registerPushTokenForUser,
   sendPushEventToUser,
+  sendPushToUsers,
   sendTestPushNotification,
 };
