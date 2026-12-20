@@ -1,0 +1,105 @@
+# Neara mobile: full audit
+
+Branch: `upgrade-sdk-58` (Expo SDK 54 → 58). Covers the app (`app/`, `components/`, `services/`) and the backend (`prototype/backend/`).
+
+Every item below says where the problem was, what was wrong, and what happened to it:
+
+- **Fixed**: changed in code and committed on this branch.
+- **Open**: needs a decision or an action from the owner.
+- **Verified OK**: checked and found already correct.
+
+> **None of the backend fixes are live yet.** The server on Render still runs the old code until this branch is deployed. The app fixes reach the phone as soon as Expo Go loads this branch.
+
+---
+
+## Critical
+
+| # | Where | What was wrong | Status |
+|---|---|---|---|
+| C1 | `INFRASTRUCTURE_INVENTORY.md` (commit `8e203fc`, public on GitHub) | A real Cloudinary API key and secret are in the public git history. Anyone could upload to or delete from the image account. | **Open.** The key must be revoked in Cloudinary and a new one set on Render. Rewriting git history is the owner's call. |
+| C2 | `prototype/backend/seed.js`, seed data | 20 seeded store-owner accounts (`@lagos.neara.test`) all share a password that is published in this public repo. Anyone can log in as those stores and edit them. | **Open.** Decide whether to give them random passwords or delete them. |
+| C3 | `services/socket-server.js` | Live chat privacy leak. Every customer who had chatted with a store joined that store's room, so they received **every other customer's private messages** to that store in real time. | **Fixed.** Only the store's owner joins the store room. The socket also re-checks that the login is still valid. Tested: another customer receives nothing. |
+| C4 | `routes/upload.routes.js` | Image upload had no login check. Anyone on the internet could upload files to the Cloudinary account. | **Fixed.** Login is required, uploads are limited to 60 per 10 minutes per user, and each user's files go in their own folder. The app now sends the login token with uploads (`app/store/edit.tsx`, `app/store/products/add.tsx`); without that, photo uploads would have broken. |
+| C5 | `routes/stores.js` `POST /stores` | Anyone signed in could create an **active store for a month without paying**. | **Fixed.** Only admins can create stores directly. Owners get a store through payment. The app never used this route, so nothing breaks. |
+| C6 | `routes/payments.js` (both "start checkout" routes) | **Double charging was possible.** Every tap on Pay created a brand-new Paystack checkout. Someone who paid, closed the browser and tapped again could pay twice. Several fast taps could open several checkouts. | **Fixed.** Before creating a checkout, the server checks the user's unfinished checkouts from the last 30 minutes with Paystack. If one was paid, it is confirmed instead (Pro switches on, or the store is confirmed). If one is unpaid, the **same** link is reused. Requests from the same user are handled one at a time. Tested: 5 simultaneous taps create 1 checkout, and an already-paid checkout is never charged again. |
+| C7 | `routes/payments.js` store activation | If Paystack's webhook confirmed a **new** owner's payment before the app did, the payment was marked paid but **no store was ever created**. The owner paid and got nothing. | **Fixed.** The store is created by whichever confirms first (webhook or app), never twice. The setup screen is shown until the store has an address. Tested. |
+| C8 | `routes/payments.js` webhook | The webhook checked signatures against `PAYSTACK_WEBHOOK_SECRET`, but Paystack signs with the **secret key**. If that variable isn't set on Render, every webhook was rejected and payments only completed when the app confirmed them. | **Fixed.** It falls back to `PAYSTACK_SECRET_KEY`. Tested: forged signatures are rejected, real ones accepted, and duplicates are ignored. |
+| C9 | `services/mobile-session.ts` | The login token was also saved in plain, unencrypted storage on the phone. | **Fixed.** It is stored only in the iOS Keychain (SecureStore), and old plain copies are migrated and removed. |
+
+## Important
+
+| # | Where | What was wrong | Status |
+|---|---|---|---|
+| I1 | `middleware/authMiddleware.js`, `routes/auth.js`, `config/ensureSchema.js` | Changing your password did **not** sign out other phones (old logins stayed valid for 7 days). Changing your email needed no password, so a stolen session could take over the account. | **Fixed.** A password change records the time and rejects every older login token, and the phone making the change gets a fresh token. An email change requires the current password. Adds one column, `users.password_changed_at`, created automatically on deploy. |
+| I2 | `app/account/settings.tsx` | No way to change your password in the app. Two switches ("Location suggestions", "Saved sync") did nothing. Error messages appeared in green. | **Fixed.** New Security section (current, new and confirm password). Current password is asked for when the email changes. Appearance picker (Auto/Light/Dark). The dead switches are removed and errors show in red. |
+| I3 | `routes/chats.js` | **Unread messages never cleared.** The "read up to" time was copied through JavaScript, which drops microseconds, so the newest message always stayed unread. | **Fixed.** The time is set inside the database. Tested: unread goes 2 → 0 when the chat is opened, on both sides. |
+| I4 | `app/(tabs)/chats.tsx`, `app/store/chats/index.tsx`, `app/chat/[storeId].tsx`, `services/chat-socket.ts` | The chat lists showed no unread badge at all. Opening a chat disconnected the live connection for the list behind it. | **Fixed.** WhatsApp-style blue unread count and bold preview. The count clears the moment you open the chat. The list refreshes live when a message arrives, and messages that arrive while the chat is open are marked read. The live connection is shared between screens. |
+| I5 | `app/account/upgrade.tsx`, `app/business/store-payment.tsx` | Paystack opened in Safari, outside the app, and you had to come back yourself before the payment was checked. | **Fixed.** Paystack opens in a sheet inside the app. It closes itself after payment and the app confirms straight away. If Safari has to be used, the payment is still confirmed when you return. |
+| I6 | `routes/payments.js` | Payment return links for the app's own schemes (`exps:`, `nearamobile:`) were rejected and fell back to a web page. | **Fixed.** |
+| I7 | `services/api.ts` | Requests gave up after 7 seconds, but Render's free server takes about 30 seconds to wake up, so the first actions after a quiet period failed. | **Fixed.** 20-second timeout when there is a single server. |
+| I8 | `app/_layout.tsx` and others (SDK 58) | After the upgrade, many screens turned plain white instead of the blue background. | **Fixed.** Navigation theme now comes from `expo-router`, and every screen has its own background. |
+| I9 | `app/store/[id].tsx` | Store page crashed with "Text strings must be rendered within a `<Text>`". | **Fixed.** |
+| I10 | `components/auth/auth-screen.tsx`, `app/auth/signup.tsx` | With saved-password autofill, the Log In button stayed greyed out. Login navigated twice. | **Fixed.** The button only disables while submitting, and autofill hints are set (email, password, new password). Login navigates once, by role. |
+| I11 | `server.js` | CORS blocked the app's cache-control headers, which broke the web build. | **Fixed.** |
+| I12 | `prototype/backend/package-lock.json` | 10 known vulnerabilities in backend packages, 1 critical (`proxy-addr`) and 6 high, including `multer`, `socket.io-parser` and `ws`. | **Fixed.** 0 remaining. All tests pass on the new versions. |
+| I13 | `app/business/store-mode.tsx` | The Basic Store plan says customers can message you, but an owner can't read or reply without also buying Neara Pro. | **Fixed (wording).** The plan now says replying needs Neara Pro. Whether a store plan should include chat is a pricing decision for the owner. |
+| I14 | `app/(tabs)/profile.tsx` | The "Refreshing…" card's styles were mangled (no padding, broken subtext style). | **Fixed.** |
+| I15 | Whole app | Light mode requested. | **Done.** Follows the phone setting by default, with a switch in the drawer and in Settings. Text turns dark on light backgrounds, the map turns light, and the Neara logo replaces the "N". |
+
+## Minor
+
+| # | Where | What | Status |
+|---|---|---|---|
+| M1 | Whole app | 38 TypeScript errors, mostly type changes from React Native 0.88 and typed routes. | **Fixed.** 0 errors. |
+| M2 | `app.json` | Two settings no longer valid in SDK 58 failed `expo-doctor`. | **Fixed.** `expo-doctor`: 20/20. |
+| M3 | Whole app (lint) | 75 lint "errors" remain, all React Compiler advisories: refs read during render (48), state set inside effects (22), memoization (4), one `Date.now` in render. They are not crashes. The compiler simply skips optimizing those components. | **Open (low priority).** Fixing them means restructuring many screens. It's better done gradually. |
+| M4 | `services/notifications.ts` | Lint says `AndroidImportance` doesn't exist. It does (TypeScript confirms), so this is a lint false alarm, and Android-only. | No change needed. |
+| M5 | App `package-lock.json` | 18 advisories in build tools, cut to 3 moderate inside Expo's own tooling. Nothing ships to the phone. | **Partly fixed.** The last 3 need a future Expo release. |
+| M6 | `app/store/[id].tsx` | "View on Map" pushes a second map screen on top of the store page. It works (the map centres on the store, and Back returns to the store) but uses more memory. | Left as is. |
+| M7 | `app/account/pro-benefits.tsx`, `components/locked-messaging-screen.tsx` | "Cancel anytime" wording, although payments are one-off and nothing renews automatically. | Left as is (wording choice). |
+| M8 | `app/store/[id].tsx`, `routes/products.js`, `routes/stores.js` | Unused code: `handleSaveStoreInfo`, `handleOpenProductImage`, `isInlineDataUrl`, `imagesProvided`, `AUTH_MESSAGES`. | Left in place (harmless). |
+| M9 | `sweep_output.log`, `test_results.txt` | Contain old login tokens for test accounts. They expired in May 2026. | Harmless. Part of the junk list below. |
+
+## Checked and already correct
+
+- **Admin pages**: every `/admin` route requires login **and** admin.
+- **Free Pro upgrade route**: the old `/auth/roles/pro` is disabled (410).
+- **Ownership**: stores, products and variants can only be changed by their owner. Tested as another user: refused.
+- **SQL injection**: all queries use parameters. The few built-in text pieces are fixed strings, never user input.
+- **Emails**: unique regardless of capitals or spaces. Signing up again with `ALICE@…` is refused.
+- **Login errors**: they don't reveal whether an email exists ("Invalid email or password.").
+- **Rate limits**: login and sign-up are rate limited.
+- **Webhook payment checks**: amount, currency and purpose are checked against Paystack, so an underpaid charge never activates anything.
+- **Free chat limit**: 2 messages, enforced by the server, not just the app.
+- **Prices**: ₦1,000/month everywhere in the app, matching the server default.
+- **Photo picker**: crops and compresses to about 70%, well under the 5 MB upload limit.
+
+## Tests run (local throwaway database, never the live one)
+
+| Suite | Result |
+|---|---|
+| Accounts and security: sign-up, duplicate email, login, wrong password, password change signs out old token, email change needs password, ownership, admin, uploads, free store bypass | 26/26 pass |
+| Chat: messaging, live delivery, privacy between customers, can't join or read others' chats, free limit | 6/6 pass |
+| Webhook: forged signature, underpaid amount, real payment, duplicate delivery | 5/5 pass |
+| Double payment: simultaneous taps, reuse, already paid (Pro and store), 30-minute window | 6/6 pass |
+| New store setup: webhook first, app second, no duplicate store, setup until address | 5/5 pass |
+| Unread: counts, clearing on open, both sides | pass |
+| TypeScript / `expo-doctor` / iOS bundle build | 0 errors / 20 of 20 / builds |
+
+Not tested end to end: a real Paystack checkout. That needs Paystack **test** keys (`sk_test_…`); live keys were never used.
+
+## Junk files (not deleted; deleting needs the owner's OK)
+
+- Test output and logs: `FINAL_TEST_SUMMARY.txt`, `detailed_report.txt`, `lint_full_output.txt`, `lint_results.json` (400 KB), `sweep_output.log`, `test_output.log` (740 KB), `test_output.txt`, `test_output_v2.txt`, `test_results.txt`
+- Old one-off test scripts: `api_test_sweep.sh`, `api_test_sweep_v2.sh`, `endpoint_tests.sh`, `endpoint_tests_v2.sh`, `test_backend.sh`, `analyze_results.sh`, `benchmark.py`
+- Saved API responses: `prototype/backend/response1.json`, `response2.json`, `response3.json`, `rice_search.json`, `store_response.json`
+- Stray files: `image copy.png`, `splash-icon2.png` (neither is used), `.kilo/package-lock.json`, and `app/(tabs)/neara-mobile.code-workspace` (an editor file sitting inside the app's screens folder)
+- `INFRASTRUCTURE_INVENTORY.md`: contains the leaked Cloudinary secret (C1)
+
+## What the owner needs to do
+
+1. **Revoke the Cloudinary key** (C1) and put the new one on Render.
+2. **Decide on the 20 seed store accounts** (C2).
+3. **Deploy the backend** from this branch to Render. Nothing in C3–C8 or I1–I6 is live until then. The first start adds the `password_changed_at` column to the live database (additive and safe). Also confirm that `PAYSTACK_SECRET_KEY` is set on Render, and that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
+4. **Push and merge** this branch when happy.
+5. Optionally, provide Paystack **test** keys so a full checkout can be tested.
