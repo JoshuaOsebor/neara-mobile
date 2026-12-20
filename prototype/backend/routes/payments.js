@@ -414,7 +414,7 @@ async function markTransactionInvalid(
 
 async function fetchOwnedStoreForPayment(client, userId, requestedStoreId) {
   const storeResult = await client.query(
-    `SELECT id, owner_id, subscription_status, subscription_expires_at
+    `SELECT id, owner_id, subscription_status, subscription_expires_at, address
      FROM stores
      WHERE owner_id = $1
        AND ($2::int IS NULL OR id = $2)
@@ -423,6 +423,12 @@ async function fetchOwnedStoreForPayment(client, userId, requestedStoreId) {
   );
 
   return storeResult.rows[0] || null;
+}
+
+// A store made at payment time has only a placeholder name until the owner
+// adds an address on the setup screen.
+function storeNeedsSetup(store) {
+  return Boolean(store) && !String(store.address || "").trim();
 }
 
 async function activateStoreSubscription(client, storeId) {
@@ -442,6 +448,60 @@ async function activateStoreSubscription(client, storeId) {
   );
 
   return updateResult.rows[0] || null;
+}
+
+/**
+ * A new owner pays before they have a store. Whichever confirms the payment
+ * first (the app or Paystack's webhook) creates the store here, so a paid
+ * owner can never end up without one. Uses the user's name for a placeholder
+ * store name; the owner fills in the details on the setup screen.
+ */
+async function createStoreForPaidTransaction(client, { reference, userId }) {
+  const existing = await fetchOwnedStoreForPayment(client, userId, null);
+
+  if (existing) {
+    await client.query(
+      `UPDATE payment_transactions SET store_id = $2 WHERE reference = $1 AND store_id IS NULL`,
+      [reference, existing.id],
+    );
+    return { created: false, store: existing };
+  }
+
+  const userResult = await client.query(
+    `SELECT name FROM users WHERE id = $1 LIMIT 1`,
+    [userId],
+  );
+  const ownerName =
+    String(userResult.rows[0]?.name || "").trim() || "Store Owner";
+  const newStoreResult = await client.query(
+    `INSERT INTO stores (
+       owner_id,
+       store_name,
+       subscription_status,
+       subscription_expires_at,
+       created_at
+     )
+     VALUES ($1, $2, 'active', NOW() + INTERVAL '1 month', NOW())
+     RETURNING id, subscription_status, subscription_expires_at`,
+    [userId, ownerName + "'s Store"],
+  );
+  const store = newStoreResult.rows[0];
+
+  await client.query(
+    `UPDATE payment_transactions SET store_id = $2 WHERE reference = $1`,
+    [reference, store.id],
+  );
+  await client.query(
+    `UPDATE users
+     SET roles = ARRAY(
+       SELECT DISTINCT unnest(COALESCE(roles, ARRAY[]::TEXT[]) || ARRAY['store_owner'::TEXT])
+     )
+     WHERE id = $1`,
+    [userId],
+  );
+  invalidatePublicReadCaches();
+
+  return { created: true, store };
 }
 
 async function syncProRole(client, userId) {
@@ -734,10 +794,21 @@ async function reconcileStoreActivation(client, options) {
   );
 
   const storeId = Number(paymentRow.store_id);
-  const store =
-    Number.isInteger(storeId) && storeId > 0
-      ? await activateStoreSubscription(client, storeId)
-      : null;
+  let store = null;
+
+  if (Number.isInteger(storeId) && storeId > 0) {
+    store = await activateStoreSubscription(client, storeId);
+  } else if (
+    paidUpdateResult.rowCount > 0 &&
+    Number.isInteger(Number(paymentRow.user_id))
+  ) {
+    store = (
+      await createStoreForPaidTransaction(client, {
+        reference,
+        userId: Number(paymentRow.user_id),
+      })
+    ).store;
+  }
 
   return {
     activatedNow: paidUpdateResult.rowCount > 0,
@@ -2207,6 +2278,25 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
       // If still null a skeleton store will be created below after payment is confirmed
     }
 
+    let alreadyPaidNeedsSetup = false;
+
+    if (paymentRow.status === "paid" && !store) {
+      // Confirmed earlier (e.g. by the webhook) but no store exists yet.
+      await client.query("BEGIN");
+      try {
+        const created = await createStoreForPaidTransaction(client, {
+          reference,
+          userId,
+        });
+        await client.query("COMMIT");
+        store = created.store;
+        alreadyPaidNeedsSetup = true;
+      } catch (createError) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw createError;
+      }
+    }
+
     if (paymentRow.status === "paid") {
       return res.status(200).json({
         data: {
@@ -2214,7 +2304,7 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
           provider: paymentRow.provider || payment.provider,
           purpose: paymentRow.purpose,
           reference,
-          requires_store_setup: !store,
+          requires_store_setup: alreadyPaidNeedsSetup || storeNeedsSetup(store),
           store: store
             ? {
                 id: store.id,
@@ -2228,7 +2318,7 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
         provider: paymentRow.provider || payment.provider,
         purpose: paymentRow.purpose,
         reference,
-        requires_store_setup: !store,
+        requires_store_setup: alreadyPaidNeedsSetup || storeNeedsSetup(store),
         status: "success",
         store: store
           ? {
@@ -2425,41 +2515,13 @@ router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
           [reference, store.id],
         );
       } else {
-        // New user — create a minimal store skeleton and grant the store_owner role
-        const ownerName = String(req.user?.name || "").trim() || "Store Owner";
-        const newStoreResult = await client.query(
-          `INSERT INTO stores (
-             owner_id,
-             store_name,
-             subscription_status,
-             subscription_expires_at,
-             created_at
-           )
-           VALUES ($1, $2, 'active', NOW() + INTERVAL '1 month', NOW())
-           RETURNING id, subscription_status, subscription_expires_at`,
-          [userId, ownerName + "'s Store"],
-        );
-
-        nextStore = newStoreResult.rows[0];
-        requiresStoreSetup = true;
-
-        // Bind the new store to the transaction
-        await client.query(
-          `UPDATE payment_transactions SET store_id = $2 WHERE reference = $1`,
-          [reference, nextStore.id],
-        );
-
-        // Grant store_owner role without removing any existing roles
-        await client.query(
-          `UPDATE users
-           SET roles = ARRAY(
-             SELECT DISTINCT unnest(COALESCE(roles, ARRAY[]::TEXT[]) || ARRAY['store_owner'::TEXT])
-           )
-           WHERE id = $1`,
-          [userId],
-        );
-
-        invalidatePublicReadCaches();
+        // New owner: create their store now that payment is confirmed.
+        const created = await createStoreForPaidTransaction(client, {
+          reference,
+          userId,
+        });
+        nextStore = created.store;
+        requiresStoreSetup = created.created || storeNeedsSetup(created.store);
       }
     }
 
