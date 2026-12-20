@@ -2,6 +2,7 @@ const { Server } = require("socket.io");
 
 const pool = require("../config/db");
 const { verifyUserToken } = require("../config/jwt");
+const { isTokenSessionValid } = require("../middleware/authMiddleware");
 
 let io = null;
 
@@ -22,7 +23,7 @@ async function getOwnedStoreIds(userId) {
 
 async function resolveConversationMembership(conversationId, userId) {
   const result = await pool.query(
-    `SELECT c.id, c.store_id
+    `SELECT c.id, c.store_id, s.owner_id
      FROM conversations c
      JOIN stores s ON s.id = c.store_id
      WHERE c.id = $1
@@ -60,7 +61,7 @@ function initSocketServer(httpServer, options = {}) {
     path: "/socket.io",
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     try {
       const token = getTokenFromHandshake(socket);
 
@@ -73,6 +74,11 @@ function initSocketServer(httpServer, options = {}) {
       const userId = toInteger(decoded?.id);
 
       if (!userId) {
+        next(new Error("Not authenticated"));
+        return;
+      }
+
+      if (!(await isTokenSessionValid(decoded))) {
         next(new Error("Not authenticated"));
         return;
       }
@@ -131,7 +137,10 @@ function initSocketServer(httpServer, options = {}) {
         socket.join(`conversation:${conversationId}`);
 
         const storeId = toInteger(membership.store_id);
-        if (storeId) {
+
+        // The store room carries every conversation of that store, so only the
+        // store's owner may be in it (customers only get their own conversation).
+        if (storeId && toInteger(membership.owner_id) === userId) {
           socket.join(`store:${storeId}`);
         }
 

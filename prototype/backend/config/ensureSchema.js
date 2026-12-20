@@ -198,7 +198,8 @@ async function ensureSchema() {
         ADD COLUMN IF NOT EXISTS premium_expires_at TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS messages_sent_count INT NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS roles TEXT[] NOT NULL DEFAULT ARRAY['user']::TEXT[],
-        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
     `);
 
     await client.query(`

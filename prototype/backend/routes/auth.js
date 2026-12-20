@@ -1432,7 +1432,18 @@ router.patch("/me", authMiddleware, async (req, res) => {
       });
     }
 
-    if (nextPassword) {
+    const isEmailChanging =
+      normalizeEmail(currentUserResult.rows[0].email) !== nextEmail;
+
+    // Changing the password or the sign-in email both require the current
+    // password, so a stolen/unlocked session cannot take over the account.
+    if (isEmailChanging && !nextPassword && !currentPassword) {
+      return sendError(res, 400, "Current password is required", {
+        message: "Enter your current password to change your email.",
+      });
+    }
+
+    if (nextPassword || isEmailChanging) {
       const passwordMatches = await bcrypt.compare(
         currentPassword,
         currentUserResult.rows[0].password_hash,
@@ -1471,7 +1482,11 @@ router.patch("/me", authMiddleware, async (req, res) => {
         SET name = $2,
             email = $3,
             phone_number = $4,
-            password_hash = COALESCE($5, password_hash)
+            password_hash = COALESCE($5, password_hash),
+            password_changed_at = CASE
+              WHEN $5::TEXT IS NULL THEN password_changed_at
+              ELSE NOW()
+            END
         WHERE id = $1
       `,
       [userId, nextName, nextEmail, nextPhone, passwordHash],
@@ -1484,9 +1499,14 @@ router.patch("/me", authMiddleware, async (req, res) => {
       200,
       {
         user: buildPublicUser(updatedUser),
+        // A password change signs out every other device; this device gets a
+        // fresh token so it stays signed in.
+        ...(passwordHash ? { token: buildSignedUserToken(updatedUser) } : {}),
       },
       {
-        message: "Account updated successfully.",
+        message: passwordHash
+          ? "Password updated. Other devices have been signed out."
+          : "Account updated successfully.",
       },
     );
   } catch (error) {

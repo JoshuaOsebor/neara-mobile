@@ -98,7 +98,14 @@ function isValidCallbackUrl(value) {
 
   try {
     const parsed = new URL(trimmed);
-    return ["http:", "https:", "exp:", "neara:"].includes(parsed.protocol);
+    return [
+      "http:",
+      "https:",
+      "exp:",
+      "exps:",
+      "neara:",
+      "nearamobile:",
+    ].includes(parsed.protocol);
   } catch {
     return false;
   }
@@ -470,10 +477,14 @@ async function syncProRole(client, userId) {
 }
 
 function getPaystackWebhookSecret() {
+  // Paystack signs webhooks (x-paystack-signature, HMAC-SHA512) with the
+  // account's secret key, so that is the right default. A dedicated override
+  // is still honoured if one is configured.
   return String(
     process.env.PAYSTACK_WEBHOOK_SECRET ||
       process.env.PAYMENT_WEBHOOK_SECRET ||
       payment.webhookSecret ||
+      process.env.PAYSTACK_SECRET_KEY ||
       "",
   ).trim();
 }
@@ -737,6 +748,90 @@ async function reconcileStoreActivation(client, options) {
   };
 }
 
+// --- Double-payment protection -------------------------------------------
+// A checkout link stays payable on Paystack until it succeeds. If the app
+// starts a fresh checkout every time "Pay" is tapped, someone who paid but
+// never came back to the app (closed Safari, lost signal) could be charged
+// again. So before creating a new checkout we look at this user's recent
+// unfinished checkouts for the same purchase: if Paystack says one was paid we
+// use it, otherwise we hand back the same link instead of a second one.
+const CHECKOUT_REUSE_WINDOW_MINUTES = 30;
+const paymentStartLocks = new Map();
+
+async function withUserPaymentLock(userId, task) {
+  const key = String(userId);
+  const previous = paymentStartLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => current);
+  paymentStartLocks.set(key, chained);
+
+  await previous;
+
+  try {
+    return await task();
+  } finally {
+    release();
+    if (paymentStartLocks.get(key) === chained) {
+      paymentStartLocks.delete(key);
+    }
+  }
+}
+
+async function findRecentCheckout(client, { purposes, storeId, userId }) {
+  const result = await client.query(
+    `SELECT *
+     FROM payment_transactions
+     WHERE user_id = $1
+       AND purpose = ANY($2::TEXT[])
+       -- 'failed' is included because Paystack reports a checkout that was
+       -- merely closed as "abandoned" (stored as failed), yet its link can
+       -- still be paid. Rows that failed our amount checks are excluded.
+       AND status IN ('initialized', 'failed')
+       AND NOT (COALESCE(metadata, '{}'::jsonb) ? 'validation_error')
+       AND checkout_url IS NOT NULL
+       AND store_id IS NOT DISTINCT FROM $3
+       AND created_at > NOW() - ($4::INT * INTERVAL '1 minute')
+     ORDER BY created_at DESC
+     LIMIT 3`,
+    [userId, purposes, storeId ?? null, CHECKOUT_REUSE_WINDOW_MINUTES],
+  );
+
+  let reusable = null;
+
+  for (const row of result.rows) {
+    let verified = null;
+
+    try {
+      verified = await verifySubscriptionPayment(row.reference);
+    } catch {
+      // Paystack could not be reached: reusing the existing link is the safe
+      // choice, because it can never be paid twice.
+      verified = null;
+    }
+
+    if (verified?.status === "success") {
+      return { paidRow: row, reusableRow: null, verified };
+    }
+
+    const paystackStatus = String(verified?.raw?.status || "")
+      .trim()
+      .toLowerCase();
+    const stillPayable =
+      !verified ||
+      verified.status === "pending" ||
+      paystackStatus === "abandoned";
+
+    if (!reusable && stillPayable) {
+      reusable = row;
+    }
+  }
+
+  return { paidRow: null, reusableRow: reusable, verified: null };
+}
+
 router.get("/config", authMiddleware, async (req, res) => {
   return res.json({
     amount_kobo: getExpectedAmountKobo("pro"),
@@ -747,7 +842,11 @@ router.get("/config", authMiddleware, async (req, res) => {
   });
 });
 
-router.post("/subscriptions/initialize", authMiddleware, async (req, res) => {
+router.post("/subscriptions/initialize", authMiddleware, (req, res) =>
+  withUserPaymentLock(req.user?.id, () => startProCheckout(req, res)),
+);
+
+async function startProCheckout(req, res) {
   const userId = Number(req.user?.id);
   const requestedCallbackUrl = String(req.body?.callback_url || "").trim();
 
@@ -800,6 +899,67 @@ router.post("/subscriptions/initialize", authMiddleware, async (req, res) => {
         ERROR_CODES.PRO_ALREADY_ACTIVE,
         "Your Pro plan is already active.",
       );
+    }
+
+    const recent = await findRecentCheckout(client, {
+      purposes: ["pro_subscription"],
+      storeId: null,
+      userId,
+    });
+
+    if (recent.paidRow) {
+      const validation = validateStrictPaymentDetails({
+        actualAmountKobo: recent.verified.amount_kobo,
+        actualCurrency: recent.verified.currency,
+        expectedAmountKobo: getExpectedAmountKobo("pro"),
+        expectedCurrency: getExpectedCurrency("pro"),
+        expectedPurpose: "pro_subscription",
+        paymentRow: recent.paidRow,
+      });
+
+      if (validation.ok) {
+        await client.query("BEGIN");
+        try {
+          await reconcileProActivation(client, {
+            metadata: recent.verified.raw || {},
+            paidAt: recent.verified.paid_at,
+            provider: recent.verified.provider,
+            providerReference:
+              recent.verified.provider_reference || recent.paidRow.reference,
+            reference: recent.paidRow.reference,
+          });
+          await client.query("COMMIT");
+        } catch (reconcileError) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw reconcileError;
+        }
+
+        return sendPaymentError(
+          res,
+          409,
+          ERROR_CODES.PRO_ALREADY_ACTIVE,
+          "Your earlier payment went through, so Pro is already active.",
+        );
+      }
+
+      await markTransactionInvalid(client, {
+        paymentRow: recent.paidRow,
+        providerPayload: recent.verified.raw || {},
+        reason: validation.reason,
+        validationDetails: validation.details,
+      });
+    } else if (recent.reusableRow) {
+      return res.status(201).json({
+        amount_kobo: Number(recent.reusableRow.amount_kobo),
+        authorization_url: recent.reusableRow.checkout_url,
+        currency: recent.reusableRow.currency,
+        message: "Continuing your unfinished checkout.",
+        purpose: "pro_subscription",
+        provider: recent.reusableRow.provider,
+        reference: recent.reusableRow.reference,
+        reused: true,
+        status: "initialized",
+      });
     }
 
     const reference = buildProReference(userId);
@@ -917,7 +1077,7 @@ router.post("/subscriptions/initialize", authMiddleware, async (req, res) => {
   } finally {
     client.release();
   }
-});
+}
 
 router.post("/subscriptions/verify", authMiddleware, async (req, res) => {
   const userId = Number(req.user?.id);
@@ -1693,154 +1853,183 @@ router.post("/webhooks/paystack", async (req, res) => {
   }
 });
 
-router.post(
-  "/store-subscriptions/initialize",
-  authMiddleware,
-  async (req, res) => {
-    const userId = Number(req.user?.id);
-    const requestedCallbackUrl = String(req.body?.callback_url || "").trim();
-    // store_id is optional — omitted when the user does not yet own a store
-    const rawStoreId = req.body?.store_id;
-    const requestedStoreId =
-      rawStoreId !== undefined && rawStoreId !== null && rawStoreId !== ""
-        ? Number(rawStoreId)
-        : null;
-    const hasExplicitStoreId =
-      requestedStoreId !== null && Number.isInteger(requestedStoreId);
-    // mode defaults to "initial" for new users who have no store yet
-    const rawMode = String(req.body?.mode || "")
-      .trim()
-      .toLowerCase();
-    const mode = !hasExplicitStoreId
-      ? "initial"
-      : ["initial", "renewal"].includes(rawMode)
-        ? rawMode
-        : null;
+router.post("/store-subscriptions/initialize", authMiddleware, (req, res) =>
+  withUserPaymentLock(req.user?.id, () => startStoreCheckout(req, res)),
+);
 
-    if (!Number.isInteger(userId)) {
-      return sendPaymentError(
-        res,
-        401,
-        ERROR_CODES.AUTH_SESSION_EXPIRED,
-        "Your session has ended. Please sign in again.",
-      );
-    }
+async function startStoreCheckout(req, res) {
+  const userId = Number(req.user?.id);
+  const requestedCallbackUrl = String(req.body?.callback_url || "").trim();
+  // store_id is optional — omitted when the user does not yet own a store
+  const rawStoreId = req.body?.store_id;
+  const requestedStoreId =
+    rawStoreId !== undefined && rawStoreId !== null && rawStoreId !== ""
+      ? Number(rawStoreId)
+      : null;
+  const hasExplicitStoreId =
+    requestedStoreId !== null && Number.isInteger(requestedStoreId);
+  // mode defaults to "initial" for new users who have no store yet
+  const rawMode = String(req.body?.mode || "")
+    .trim()
+    .toLowerCase();
+  const mode = !hasExplicitStoreId
+    ? "initial"
+    : ["initial", "renewal"].includes(rawMode)
+      ? rawMode
+      : null;
 
-    if (!mode) {
-      return sendPaymentError(
-        res,
-        400,
-        ERROR_CODES.STORE_INIT_INVALID_INPUT,
-        "We could not start store payment. Please check your details and try again.",
-      );
-    }
+  if (!Number.isInteger(userId)) {
+    return sendPaymentError(
+      res,
+      401,
+      ERROR_CODES.AUTH_SESSION_EXPIRED,
+      "Your session has ended. Please sign in again.",
+    );
+  }
 
-    const client = await pool.connect();
+  if (!mode) {
+    return sendPaymentError(
+      res,
+      400,
+      ERROR_CODES.STORE_INIT_INVALID_INPUT,
+      "We could not start store payment. Please check your details and try again.",
+    );
+  }
 
-    try {
-      let store = null;
+  const client = await pool.connect();
 
-      if (hasExplicitStoreId) {
-        // Existing store — verify ownership
-        const storeById = await client.query(
-          `SELECT id, owner_id, subscription_status, subscription_expires_at
+  try {
+    let store = null;
+
+    if (hasExplicitStoreId) {
+      // Existing store — verify ownership
+      const storeById = await client.query(
+        `SELECT id, owner_id, subscription_status, subscription_expires_at
            FROM stores
            WHERE id = $1
            LIMIT 1`,
-          [requestedStoreId],
-        );
+        [requestedStoreId],
+      );
 
-        if (storeById.rows.length === 0) {
-          return sendPaymentError(
-            res,
-            404,
-            ERROR_CODES.STORE_INIT_STORE_NOT_FOUND,
-            "We could not find that store.",
-          );
-        }
-
-        if (Number(storeById.rows[0].owner_id) !== userId) {
-          return sendPaymentError(
-            res,
-            403,
-            ERROR_CODES.STORE_INIT_NOT_OWNER,
-            "Only the store owner can start this payment.",
-          );
-        }
-
-        store = storeById.rows[0];
-      } else {
-        // New user — check if they already own a store (created via another path)
-        const ownedStore = await fetchOwnedStoreForPayment(
-          client,
-          userId,
-          null,
-        );
-        if (ownedStore) {
-          store = ownedStore;
-        }
-        // If still null the store will be created after successful payment verification
-      }
-
-      const purpose =
-        mode === "renewal"
-          ? "store_subscription_renewal"
-          : "store_subscription_initial";
-      const reference = store
-        ? buildStoreReference(store.id, mode)
-        : `store_init_new_${userId}_${Date.now()}`;
-
-      if (SHOULD_LOG_PAYSTACK_DEBUG) {
-        console.log("[paystack][route][store-init] user_id:", userId);
-        console.log(
-          "[paystack][route][store-init] store_id:",
-          store ? store.id : null,
-        );
-        console.log("[paystack][route][store-init] mode:", mode);
-        console.log("[paystack][route][store-init] purpose:", purpose);
-        console.log("[paystack][route][store-init] reference:", reference);
-        console.log(
-          "[paystack][route][store-init] requested_callback_url:",
-          requestedCallbackUrl,
+      if (storeById.rows.length === 0) {
+        return sendPaymentError(
+          res,
+          404,
+          ERROR_CODES.STORE_INIT_STORE_NOT_FOUND,
+          "We could not find that store.",
         );
       }
 
-      const checkout = await initializeSubscriptionCheckout({
-        amountKobo: getExpectedAmountKobo("store"),
-        callbackUrl: isValidCallbackUrl(requestedCallbackUrl)
-          ? requestedCallbackUrl
-          : undefined,
-        currency: getExpectedCurrency("store"),
-        email: String(req.user?.email || "").trim() || "owner@neara.app",
-        initErrorCode: "PAY_STORE_INIT_UNAVAILABLE",
-        metadata: {
-          callback_url: isValidCallbackUrl(requestedCallbackUrl)
-            ? requestedCallbackUrl
-            : payment.successUrl,
-          mode,
-          purpose,
-          store_id: store ? store.id : null,
-          user_id: userId,
-        },
-        name: String(req.user?.name || "").trim() || "Store Owner",
-        planLabel: "store_monthly",
-        reference,
-        temporaryErrorCode: "PAY_STORE_INIT_TEMPORARY_ISSUE",
+      if (Number(storeById.rows[0].owner_id) !== userId) {
+        return sendPaymentError(
+          res,
+          403,
+          ERROR_CODES.STORE_INIT_NOT_OWNER,
+          "Only the store owner can start this payment.",
+        );
+      }
+
+      store = storeById.rows[0];
+    } else {
+      // New user — check if they already own a store (created via another path)
+      const ownedStore = await fetchOwnedStoreForPayment(client, userId, null);
+      if (ownedStore) {
+        store = ownedStore;
+      }
+      // If still null the store will be created after successful payment verification
+    }
+
+    const purpose =
+      mode === "renewal"
+        ? "store_subscription_renewal"
+        : "store_subscription_initial";
+    const recent = await findRecentCheckout(client, {
+      purposes: [purpose],
+      storeId: store ? store.id : null,
+      userId,
+    });
+
+    if (recent.paidRow) {
+      // Paid but never confirmed: the app confirms it through /verify,
+      // which runs every amount and ownership check.
+      return res.status(409).json({
+        code: "PAY_STORE_ALREADY_PAID",
+        error: "Your earlier payment went through. Confirming it now.",
+        message: "Your earlier payment went through. Confirming it now.",
+        reference: recent.paidRow.reference,
+        success: false,
       });
+    }
 
-      if (SHOULD_LOG_PAYSTACK_DEBUG) {
-        console.log(
-          "[paystack][route][store-init] checkout response:",
-          checkout,
-        );
-        console.log(
-          "[paystack][route][store-init] returning authorization_url:",
-          Boolean(checkout.checkout_url),
-        );
-      }
+    if (recent.reusableRow) {
+      return res.status(201).json({
+        amount_kobo: Number(recent.reusableRow.amount_kobo),
+        authorization_url: recent.reusableRow.checkout_url,
+        currency: recent.reusableRow.currency,
+        message: "Continuing your unfinished checkout.",
+        mode,
+        payment_status: "initialized",
+        provider: recent.reusableRow.provider,
+        purpose,
+        reference: recent.reusableRow.reference,
+        requires_store_setup: !store,
+        reused: true,
+        store_id: store ? store.id : null,
+      });
+    }
 
-      await client.query(
-        `INSERT INTO payment_transactions (
+    const reference = store
+      ? buildStoreReference(store.id, mode)
+      : `store_init_new_${userId}_${Date.now()}`;
+
+    if (SHOULD_LOG_PAYSTACK_DEBUG) {
+      console.log("[paystack][route][store-init] user_id:", userId);
+      console.log(
+        "[paystack][route][store-init] store_id:",
+        store ? store.id : null,
+      );
+      console.log("[paystack][route][store-init] mode:", mode);
+      console.log("[paystack][route][store-init] purpose:", purpose);
+      console.log("[paystack][route][store-init] reference:", reference);
+      console.log(
+        "[paystack][route][store-init] requested_callback_url:",
+        requestedCallbackUrl,
+      );
+    }
+
+    const checkout = await initializeSubscriptionCheckout({
+      amountKobo: getExpectedAmountKobo("store"),
+      callbackUrl: isValidCallbackUrl(requestedCallbackUrl)
+        ? requestedCallbackUrl
+        : undefined,
+      currency: getExpectedCurrency("store"),
+      email: String(req.user?.email || "").trim() || "owner@neara.app",
+      initErrorCode: "PAY_STORE_INIT_UNAVAILABLE",
+      metadata: {
+        callback_url: isValidCallbackUrl(requestedCallbackUrl)
+          ? requestedCallbackUrl
+          : payment.successUrl,
+        mode,
+        purpose,
+        store_id: store ? store.id : null,
+        user_id: userId,
+      },
+      name: String(req.user?.name || "").trim() || "Store Owner",
+      planLabel: "store_monthly",
+      reference,
+      temporaryErrorCode: "PAY_STORE_INIT_TEMPORARY_ISSUE",
+    });
+
+    if (SHOULD_LOG_PAYSTACK_DEBUG) {
+      console.log("[paystack][route][store-init] checkout response:", checkout);
+      console.log(
+        "[paystack][route][store-init] returning authorization_url:",
+        Boolean(checkout.checkout_url),
+      );
+    }
+
+    await client.query(
+      `INSERT INTO payment_transactions (
            user_id,
            store_id,
            purpose,
@@ -1863,65 +2052,64 @@ router.post(
            checkout_url = EXCLUDED.checkout_url,
            metadata = EXCLUDED.metadata,
            updated_at = NOW()`,
-        [
-          userId,
-          store ? store.id : null,
-          purpose,
-          checkout.provider,
-          reference,
-          checkout.provider_reference || reference,
-          getExpectedAmountKobo("store"),
-          getExpectedCurrency("store"),
-          checkout.checkout_url,
-          checkout.raw || {},
-        ],
-      );
-
-      return res.status(201).json({
-        amount_kobo: getExpectedAmountKobo("store"),
-        authorization_url: checkout.checkout_url,
-        currency: getExpectedCurrency("store"),
-        message: "Store payment initialized.",
-        mode,
-        payment_status: "initialized",
-        provider: checkout.provider,
+      [
+        userId,
+        store ? store.id : null,
         purpose,
+        checkout.provider,
         reference,
-        requires_store_setup: !store,
-        store_id: store ? store.id : null,
-      });
-    } catch (error) {
-      const knownCode = String(error?.code || "").trim();
+        checkout.provider_reference || reference,
+        getExpectedAmountKobo("store"),
+        getExpectedCurrency("store"),
+        checkout.checkout_url,
+        checkout.raw || {},
+      ],
+    );
 
-      if (knownCode === "PAY_STORE_INIT_UNAVAILABLE") {
-        return sendPaymentError(
-          res,
-          422,
-          ERROR_CODES.STORE_INIT_UNAVAILABLE,
-          "We could not start store payment right now. Please try again.",
-        );
-      }
+    return res.status(201).json({
+      amount_kobo: getExpectedAmountKobo("store"),
+      authorization_url: checkout.checkout_url,
+      currency: getExpectedCurrency("store"),
+      message: "Store payment initialized.",
+      mode,
+      payment_status: "initialized",
+      provider: checkout.provider,
+      purpose,
+      reference,
+      requires_store_setup: !store,
+      store_id: store ? store.id : null,
+    });
+  } catch (error) {
+    const knownCode = String(error?.code || "").trim();
 
-      if (knownCode === "PAY_STORE_INIT_TEMPORARY_ISSUE") {
-        return sendPaymentError(
-          res,
-          502,
-          ERROR_CODES.STORE_INIT_TEMPORARY_ISSUE,
-          "Store payment is taking longer than usual. Please try again.",
-        );
-      }
-
+    if (knownCode === "PAY_STORE_INIT_UNAVAILABLE") {
       return sendPaymentError(
         res,
-        500,
+        422,
         ERROR_CODES.STORE_INIT_UNAVAILABLE,
-        "Store payment is temporarily unavailable. Please try again shortly.",
+        "We could not start store payment right now. Please try again.",
       );
-    } finally {
-      client.release();
     }
-  },
-);
+
+    if (knownCode === "PAY_STORE_INIT_TEMPORARY_ISSUE") {
+      return sendPaymentError(
+        res,
+        502,
+        ERROR_CODES.STORE_INIT_TEMPORARY_ISSUE,
+        "Store payment is taking longer than usual. Please try again.",
+      );
+    }
+
+    return sendPaymentError(
+      res,
+      500,
+      ERROR_CODES.STORE_INIT_UNAVAILABLE,
+      "Store payment is temporarily unavailable. Please try again shortly.",
+    );
+  } finally {
+    client.release();
+  }
+}
 
 router.post("/store-subscriptions/verify", authMiddleware, async (req, res) => {
   const userId = Number(req.user?.id);

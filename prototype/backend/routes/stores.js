@@ -292,6 +292,21 @@ router.post("/", storeWriteLimiter, authMiddleware, async (req, res) => {
       });
     }
 
+    // Stores are created after the store plan payment is verified
+    // (POST /payments/store-subscriptions/verify). Creating one here would
+    // activate it without payment, so this route is limited to admins.
+    const adminCheck = await client.query(
+      `SELECT is_admin FROM users WHERE id = $1 LIMIT 1`,
+      [ownerId],
+    );
+
+    if (!adminCheck.rows[0]?.is_admin) {
+      return res.status(403).json({
+        message:
+          "Choose a store plan and complete payment to create your store.",
+      });
+    }
+
     const {
       store_name,
       category,
