@@ -3,20 +3,30 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { theme } from "@/constants/theme";
-import { createThemedStyles, tc } from "@/constants/color-mode";
+import { createThemedStyles, tc, useColorScheme } from "@/constants/color-mode";
 
 export function AppBackground() {
+  // The blue glows read as soft light on navy, but as heavy blobs on white:
+  // keep them subtler in light mode.
+  const glowDimming = useColorScheme() === "light" ? styles.glowLight : null;
+
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <LinearGradient colors={tc(theme.gradients.screen, "background")} style={StyleSheet.absoluteFill} />
-      <View style={styles.topGlow} />
-      <View style={styles.sideGlow} />
-      <View style={styles.bottomGlow} />
+      <LinearGradient
+        colors={tc(theme.gradients.screen, "background")}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={[styles.topGlow, glowDimming]} />
+      <View style={[styles.sideGlow, glowDimming]} />
+      <View style={[styles.bottomGlow, glowDimming]} />
     </View>
   );
 }
 
 const styles = createThemedStyles({
+  glowLight: {
+    opacity: 0.4,
+  },
   topGlow: {
     position: "absolute",
     top: -120,
