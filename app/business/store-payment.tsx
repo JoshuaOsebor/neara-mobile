@@ -430,6 +430,17 @@ export default function StorePaymentScreen() {
     }
 
     if (!initResult.ok) {
+      if (initResult.code === "PAY_STORE_ALREADY_PAID" && initResult.reference) {
+        await savePendingStoreReference(initResult.reference);
+        setNotice({
+          text: "Your earlier payment went through. Confirming it now…",
+          type: "success",
+        });
+        await verifyPendingReference(initResult.reference, { attempt: 0 });
+        setIsSubmitting(false);
+        return;
+      }
+
       setNotice({
         text: initResult.error,
         type: "error",
@@ -451,41 +462,39 @@ export default function StorePaymentScreen() {
     setPendingMessage(
       "You have a pending payment. You can confirm it or start a new payment.",
     );
-    void savePendingStoreReference(initResult.reference);
+    await savePendingStoreReference(initResult.reference);
 
-    if (__DEV__) {
-      console.log(
-        "[paystack][frontend][store-payment] authorization_url exists, calling Linking.openURL:",
-        initResult.authorizationUrl,
-      );
-    }
+    // Paystack opens in a sheet inside the app. When payment finishes Paystack
+    // redirects to callbackUrl, which closes the sheet by itself; then we
+    // confirm with the server straight away. Closing the sheet early also
+    // lands here, and the check simply reports the payment as unfinished.
+    isVerifyingPendingRef.current = true;
 
     try {
-      await Linking.openURL(initResult.authorizationUrl);
+      const outcome = await WebBrowser.openAuthSessionAsync(
+        initResult.authorizationUrl,
+        callbackUrl,
+        { preferEphemeralSession: true },
+      );
 
-      if (__DEV__) {
-        console.log(
-          "[paystack][frontend][store-payment] Linking.openURL success",
-        );
-      }
-
+      await verifyPendingReference(initResult.reference, {
+        attempt: 0,
+        forceSingleCheck: outcome.type !== "success",
+      });
+    } catch {
+      // In-app browser unavailable: fall back to Safari. The AppState and
+      // deep-link listeners confirm the payment when the user comes back.
+      isVerifyingPendingRef.current = false;
+      await Linking.openURL(initResult.authorizationUrl).catch(() => {
+        setNotice({
+          text: "We couldn't open Paystack. Please try again.",
+          type: "error",
+        });
+      });
+    } finally {
+      isVerifyingPendingRef.current = false;
       setIsSubmitting(false);
-      return;
-    } catch (linkingError) {
-      if (__DEV__) {
-        console.log(
-          "[paystack][frontend][store-payment] Linking.openURL failed, falling back to WebBrowser.openBrowserAsync:",
-          linkingError,
-        );
-      }
     }
-
-    await WebBrowser.openBrowserAsync(initResult.authorizationUrl);
-
-    await verifyPendingReference(initResult.reference, {
-      attempt: 0,
-    });
-    setIsSubmitting(false);
   };
 
   return (

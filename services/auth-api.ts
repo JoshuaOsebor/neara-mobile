@@ -396,6 +396,7 @@ export async function fetchCurrentUserFromBackend(token: string) {
 export async function updateCurrentUserWithBackend(
   token: string,
   payload: {
+    current_password?: string;
     email: string;
     name: string;
     password?: string;
@@ -420,9 +421,16 @@ export async function updateCurrentUserWithBackend(
     };
   }
 
+  // A password change returns a fresh token (other devices are signed out).
+  const nextToken =
+    result.data && typeof result.data === "object"
+      ? unwrapAuthToken(result.data)
+      : null;
+
   return {
     message: unwrapAuthMessage(result.data),
     ok: true as const,
+    token: nextToken || token,
     user,
   };
 }
@@ -622,12 +630,22 @@ export async function initializeStoreSubscriptionWithBackend(
       });
     }
 
+    // The server found an earlier checkout that was already paid: hand its
+    // reference back so the screen confirms it instead of charging again.
+    const earlierReference =
+      !result.ok &&
+      result.code === "PAY_STORE_ALREADY_PAID" &&
+      typeof result.data?.reference === "string"
+        ? result.data.reference
+        : undefined;
+
     return {
       code: result.code,
       error: result.ok
         ? "We couldn't start store payment right now."
         : result.error,
       ok: false as const,
+      reference: earlierReference,
       status: result.status,
     };
   }

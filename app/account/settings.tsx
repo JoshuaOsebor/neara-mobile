@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -27,9 +26,21 @@ import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
-import { createThemedStyles, tc } from "@/constants/color-mode";
+import {
+  createThemedStyles,
+  setColorModePreference,
+  tc,
+  useColorModePreference,
+  type ColorModePreference,
+} from "@/constants/color-mode";
 
-type EditingField = "email" | "name" | "phone" | null;
+type EditingField = "email" | "name" | "phone" | "password" | null;
+
+const APPEARANCE_OPTIONS: { label: string; value: ColorModePreference }[] = [
+  { label: "Auto", value: "system" },
+  { label: "Light", value: "light" },
+  { label: "Dark", value: "dark" },
+];
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -38,10 +49,21 @@ export default function SettingsScreen() {
   const [settingsName, setSettingsName] = useState(session.name);
   const [settingsEmail, setSettingsEmail] = useState(session.email);
   const [settingsPhone, setSettingsPhone] = useState(session.phoneNumber);
-  const [settingsNotice, setSettingsNotice] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [settingsNotice, setSettingsNotice] = useState<{
+    text: string;
+    type: "error" | "success";
+  } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [locationSuggestions, setLocationSuggestions] = useState(true);
-  const [savedSync, setSavedSync] = useState(true);
+  const colorModePreference = useColorModePreference();
+
+  const trimmedEmail = settingsEmail.trim().toLowerCase();
+  const isEmailChanging =
+    Boolean(trimmedEmail) && trimmedEmail !== session.email.trim().toLowerCase();
+  const isPasswordChanging = newPassword.length > 0;
+  const needsCurrentPassword = isEmailChanging || isPasswordChanging;
 
   useEffect(() => {
     if (!session.isAuthenticated) {
@@ -55,31 +77,73 @@ export default function SettingsScreen() {
     setSettingsPhone(session.phoneNumber);
   }, [session.email, session.name, session.phoneNumber]);
 
+  const showNotice = (text: string, type: "error" | "success") => {
+    setSettingsNotice({ text, type });
+  };
+
   const handleSaveSettings = async () => {
     if (!session.authToken || isSaving) {
       return;
     }
 
+    if (!settingsName.trim()) {
+      showNotice("Your name can't be empty.", "error");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      showNotice("Enter a valid email address.", "error");
+      return;
+    }
+
+    if (isPasswordChanging) {
+      if (newPassword.length < 6) {
+        showNotice("Your new password must be at least 6 characters.", "error");
+        return;
+      }
+
+      if (newPassword !== confirmNewPassword) {
+        showNotice("The new passwords don't match.", "error");
+        return;
+      }
+    }
+
+    if (needsCurrentPassword && !currentPassword) {
+      setEditingField(isPasswordChanging ? "password" : "email");
+      showNotice(
+        isPasswordChanging
+          ? "Enter your current password to change it."
+          : "Enter your current password to change your email.",
+        "error",
+      );
+      return;
+    }
+
     setIsSaving(true);
+    setSettingsNotice(null);
     const result = await updateCurrentUserWithBackend(session.authToken, {
-      email: settingsEmail.trim() || session.email,
-      name: settingsName.trim() || session.name,
+      ...(needsCurrentPassword ? { current_password: currentPassword } : {}),
+      ...(isPasswordChanging ? { password: newPassword } : {}),
+      email: trimmedEmail,
+      name: settingsName.trim(),
       phone_number: settingsPhone.trim() || undefined,
     });
 
     if (!result.ok) {
       setIsSaving(false);
-      setSettingsNotice(result.error);
-      setTimeout(() => setSettingsNotice(""), 2400);
+      showNotice(result.error, "error");
       return;
     }
 
     await updateMobileSession(
-      buildSessionPatchFromAuthUser(result.user, session.authToken),
+      buildSessionPatchFromAuthUser(result.user, result.token),
     );
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setEditingField(null);
     setIsSaving(false);
-    setSettingsNotice(result.message || "Account updated successfully.");
-    setTimeout(() => setSettingsNotice(""), 2400);
+    showNotice(result.message || "Account updated successfully.", "success");
   };
 
   const handleLogout = async () => {
@@ -191,8 +255,23 @@ export default function SettingsScreen() {
                           placeholderTextColor={tc("#7F8EAD")}
                           selectionColor={tc(theme.colors.accent)}
                           style={styles.textField}
+                          textContentType="emailAddress"
                           value={settingsEmail}
                         />
+                        {isEmailChanging && !isPasswordChanging ? (
+                          <TextInput
+                            autoCapitalize="none"
+                            autoComplete="current-password"
+                            onChangeText={setCurrentPassword}
+                            placeholder="Current password (required)"
+                            placeholderTextColor={tc("#7F8EAD")}
+                            secureTextEntry
+                            selectionColor={tc(theme.colors.accent)}
+                            style={[styles.textField, styles.stackedField]}
+                            textContentType="password"
+                            value={currentPassword}
+                          />
+                        ) : null}
                       </View>
                     ) : null}
 
@@ -248,37 +327,103 @@ export default function SettingsScreen() {
                 </View>
 
                 <View>
-                  <Text style={styles.groupLabel}>Preferences</Text>
+                  <Text style={styles.groupLabel}>Security</Text>
                   <View style={styles.settingsGroup}>
-                    <View style={styles.preferenceRow}>
-                      <Text style={styles.settingLabel}>
-                        Location suggestions
-                      </Text>
-                      <Switch
-                        trackColor={tc({
-                          false: "#374151",
-                          true: "rgba(74,136,255,0.3)",
-                        }, "background")}
-                        thumbColor={tc(locationSuggestions ? "#4A88FF" : "#9ca3af", "background")}
-                        ios_backgroundColor={tc("#374151", "background")}
-                        onValueChange={setLocationSuggestions}
-                        value={locationSuggestions}
-                      />
-                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() =>
+                        setEditingField((current) =>
+                          current === "password" ? null : "password",
+                        )
+                      }
+                      style={styles.settingRow}
+                    >
+                      <Text style={styles.settingLabel}>Password</Text>
+                      <View style={styles.settingValueRow}>
+                        <Text style={styles.settingValue}>Change</Text>
+                        <Ionicons
+                          color={tc("#7F8EAD")}
+                          name="chevron-forward"
+                          size={16}
+                        />
+                      </View>
+                    </TouchableOpacity>
+                    {editingField === "password" ? (
+                      <View style={styles.inlineFieldWrap}>
+                        <TextInput
+                          autoCapitalize="none"
+                          autoComplete="current-password"
+                          onChangeText={setCurrentPassword}
+                          placeholder="Current password"
+                          placeholderTextColor={tc("#7F8EAD")}
+                          secureTextEntry
+                          selectionColor={tc(theme.colors.accent)}
+                          style={styles.textField}
+                          textContentType="password"
+                          value={currentPassword}
+                        />
+                        <TextInput
+                          autoCapitalize="none"
+                          autoComplete="new-password"
+                          onChangeText={setNewPassword}
+                          placeholder="New password (at least 6 characters)"
+                          placeholderTextColor={tc("#7F8EAD")}
+                          secureTextEntry
+                          selectionColor={tc(theme.colors.accent)}
+                          style={[styles.textField, styles.stackedField]}
+                          textContentType="newPassword"
+                          value={newPassword}
+                        />
+                        <TextInput
+                          autoCapitalize="none"
+                          autoComplete="new-password"
+                          onChangeText={setConfirmNewPassword}
+                          placeholder="Confirm new password"
+                          placeholderTextColor={tc("#7F8EAD")}
+                          secureTextEntry
+                          selectionColor={tc(theme.colors.accent)}
+                          style={[styles.textField, styles.stackedField]}
+                          textContentType="newPassword"
+                          value={confirmNewPassword}
+                        />
+                        <Text style={styles.fieldHint}>
+                          Changing your password signs you out on your other
+                          devices.
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
 
-                    <View style={styles.preferenceRow}>
-                      <Text style={styles.settingLabel}>Saved sync</Text>
-                      <Switch
-                        trackColor={tc({
-                          false: "#374151",
-                          true: "rgba(74,136,255,0.3)",
-                        }, "background")}
-                        thumbColor={tc(savedSync ? "#4A88FF" : "#9ca3af", "background")}
-                        ios_backgroundColor={tc("#374151", "background")}
-                        onValueChange={setSavedSync}
-                        value={savedSync}
-                      />
-                    </View>
+                <View>
+                  <Text style={styles.groupLabel}>Appearance</Text>
+                  <View style={styles.appearanceSegment}>
+                    {APPEARANCE_OPTIONS.map((option) => {
+                      const selected = colorModePreference === option.value;
+
+                      return (
+                        <TouchableOpacity
+                          key={option.value}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          activeOpacity={0.8}
+                          onPress={() => setColorModePreference(option.value)}
+                          style={[
+                            styles.appearanceOption,
+                            selected && styles.appearanceOptionSelected,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.appearanceOptionText,
+                              selected && styles.appearanceOptionTextSelected,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
 
@@ -299,8 +444,15 @@ export default function SettingsScreen() {
                 </View>
 
                 {settingsNotice ? (
-                  <View style={styles.notice}>
-                    <Text style={styles.noticeText}>{settingsNotice}</Text>
+                  <View
+                    style={[
+                      styles.notice,
+                      settingsNotice.type === "error"
+                        ? styles.noticeError
+                        : styles.noticeSuccess,
+                    ]}
+                  >
+                    <Text style={styles.noticeText}>{settingsNotice.text}</Text>
                   </View>
                 ) : null}
 
@@ -448,11 +600,40 @@ const styles = createThemedStyles({
     paddingHorizontal: theme.form.inputPaddingHorizontal,
     paddingVertical: theme.form.inputPaddingVertical,
   },
-  preferenceRow: {
-    alignItems: "center",
+  stackedField: {
+    marginTop: 10,
+  },
+  fieldHint: {
+    color: theme.colors.mutedText,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 8,
+  },
+  appearanceSegment: {
+    backgroundColor: "rgba(255,255,255,0.05)",
+    borderColor: theme.colors.borderSoft,
+    borderRadius: 999,
+    borderWidth: 1,
     flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 16,
+    marginTop: 4,
+    padding: 4,
+  },
+  appearanceOption: {
+    alignItems: "center",
+    borderRadius: 999,
+    flex: 1,
+    paddingVertical: 10,
+  },
+  appearanceOptionSelected: {
+    backgroundColor: theme.colors.accent,
+  },
+  appearanceOptionText: {
+    color: theme.colors.mutedText,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  appearanceOptionTextSelected: {
+    color: "#FFFFFF",
   },
   logoutSection: {
     borderTopColor: "rgba(255,255,255,0.10)",
@@ -481,6 +662,14 @@ const styles = createThemedStyles({
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingVertical: 14,
+  },
+  noticeError: {
+    backgroundColor: "rgba(239,68,68,0.14)",
+    borderColor: "rgba(248,113,113,0.35)",
+  },
+  noticeSuccess: {
+    backgroundColor: "rgba(16,185,129,0.14)",
+    borderColor: "rgba(16,185,129,0.32)",
   },
   noticeText: {
     color: "#D9E4FF",
@@ -525,4 +714,6 @@ const styles = createThemedStyles({
     fontSize: 14,
     fontWeight: "700",
   },
+}, {
+  keepColor: ["appearanceOptionTextSelected"],
 });

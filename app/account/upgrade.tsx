@@ -21,6 +21,7 @@ import {
   buildSessionPatchFromAuthUser,
   fetchPaymentTransactionStatusWithBackend,
   initializeProSubscriptionWithBackend,
+  refreshMobileSessionFromBackend,
   verifyProSubscriptionWithBackend,
 } from "@/services/auth-api";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
@@ -586,23 +587,9 @@ export default function UpgradeScreen() {
                             return;
                           }
 
-                          const existingPendingReference =
-                            await loadPendingProReference();
-
-                          if (existingPendingReference) {
-                            setNotice({
-                              type: "error",
-                              text: "Checking your previous payment...",
-                            });
-                            await verifyPendingReference(
-                              existingPendingReference.reference,
-                              {
-                                startedAt: existingPendingReference.createdAt,
-                              },
-                            );
-                            return;
-                          }
-
+                          // The server reuses an unfinished checkout and
+                          // detects one that was already paid, so tapping
+                          // again can never charge twice.
                           const callbackUrl = Linking.createURL(
                             "/account/upgrade",
                             {
@@ -618,16 +605,19 @@ export default function UpgradeScreen() {
                               },
                             );
 
-                          if (__DEV__) {
-                            console.log(
-                              "[paystack][frontend][pro-upgrade] initResult:",
-                              initResult,
-                            );
-                          }
-
                           if (!initResult.ok) {
                             if (initResult.code === "PAY_PRO_ALREADY_ACTIVE") {
+                              await clearPendingProReference();
+                              setHasPendingReference(false);
+                              await refreshMobileSessionFromBackend({
+                                force: true,
+                              });
+                              setNotice({
+                                type: "success",
+                                text: initResult.error,
+                              });
                               router.replace("/(tabs)/home");
+                              return;
                             }
 
                             setNotice({
@@ -648,38 +638,35 @@ export default function UpgradeScreen() {
                           await savePendingProReference(initResult.reference);
                           setHasPendingReference(true);
 
-                          if (__DEV__) {
-                            console.log(
-                              "[paystack][frontend][pro-upgrade] authorization_url exists, calling Linking.openURL:",
-                              initResult.authorizationUrl,
-                            );
+                          // Paystack opens in a sheet inside the app and
+                          // closes itself once payment redirects back.
+                          isVerifyingPendingRef.current = true;
+                          let outcomeType = "dismiss";
+
+                          try {
+                            const outcome =
+                              await WebBrowser.openAuthSessionAsync(
+                                initResult.authorizationUrl,
+                                callbackUrl,
+                                { preferEphemeralSession: true },
+                              );
+                            outcomeType = outcome.type;
+                          } catch {
+                            isVerifyingPendingRef.current = false;
+                            // No in-app browser: use Safari; the app checks
+                            // the payment when the user comes back.
+                            await Linking.openURL(initResult.authorizationUrl);
+                            return;
                           }
 
                           try {
-                            await Linking.openURL(initResult.authorizationUrl);
-
-                            if (__DEV__) {
-                              console.log(
-                                "[paystack][frontend][pro-upgrade] Linking.openURL success",
-                              );
-                            }
-                            return;
-                          } catch (linkingError) {
-                            if (__DEV__) {
-                              console.log(
-                                "[paystack][frontend][pro-upgrade] Linking.openURL failed, falling back to WebBrowser.openBrowserAsync:",
-                                linkingError,
-                              );
-                            }
+                            await verifyPendingReference(initResult.reference, {
+                              forceSingleCheck: outcomeType !== "success",
+                              startedAt: Date.now(),
+                            });
+                          } finally {
+                            isVerifyingPendingRef.current = false;
                           }
-
-                          await WebBrowser.openBrowserAsync(
-                            initResult.authorizationUrl,
-                          );
-
-                          await verifyPendingReference(initResult.reference, {
-                            startedAt: Date.now(),
-                          });
                         } catch (error) {
                           setNotice({
                             type: "error",
