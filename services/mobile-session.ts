@@ -67,6 +67,8 @@ const defaultUser: MobileUser = {
 };
 
 const MOBILE_SESSION_STORAGE_KEY = "neara-mobile-session:v1";
+// SecureStore keys may only contain alphanumerics, ".", "-" and "_".
+const SECURE_SESSION_STORAGE_KEY = "neara-mobile-session.v1";
 
 let sessionState: MobileUser = defaultUser;
 let isSessionHydrated = false;
@@ -79,7 +81,7 @@ function emit() {
 
 async function readSecureSession() {
   try {
-    return await SecureStore.getItemAsync(MOBILE_SESSION_STORAGE_KEY);
+    return await SecureStore.getItemAsync(SECURE_SESSION_STORAGE_KEY);
   } catch (error) {
     console.warn("Failed to read secure mobile session", error);
     return null;
@@ -88,15 +90,17 @@ async function readSecureSession() {
 
 async function writeSecureSession(value: string) {
   try {
-    await SecureStore.setItemAsync(MOBILE_SESSION_STORAGE_KEY, value);
+    await SecureStore.setItemAsync(SECURE_SESSION_STORAGE_KEY, value);
+    return true;
   } catch (error) {
     console.warn("Failed to write secure mobile session", error);
+    return false;
   }
 }
 
 async function clearSecureSession() {
   try {
-    await SecureStore.deleteItemAsync(MOBILE_SESSION_STORAGE_KEY);
+    await SecureStore.deleteItemAsync(SECURE_SESSION_STORAGE_KEY);
   } catch (error) {
     console.warn("Failed to clear secure mobile session", error);
   }
@@ -111,8 +115,13 @@ async function persistMobileSession() {
       return;
     }
 
-    await AsyncStorage.setItem(MOBILE_SESSION_STORAGE_KEY, serializedSession);
-    await writeSecureSession(serializedSession);
+    // Keep the session (it contains the auth token) only in the encrypted
+    // store; fall back to AsyncStorage only if SecureStore is unavailable.
+    if (await writeSecureSession(serializedSession)) {
+      await AsyncStorage.removeItem(MOBILE_SESSION_STORAGE_KEY);
+    } else {
+      await AsyncStorage.setItem(MOBILE_SESSION_STORAGE_KEY, serializedSession);
+    }
   } catch (error) {
     console.warn("Failed to persist mobile session", error);
   }
@@ -313,8 +322,13 @@ export async function hydrateMobileSession() {
 
       storedValue = secureValue || asyncValue;
 
+      // Migrate a legacy plain-text copy into the secure store.
       if (storedValue && secureValue !== storedValue) {
-        await writeSecureSession(storedValue);
+        if (await writeSecureSession(storedValue)) {
+          await AsyncStorage.removeItem(MOBILE_SESSION_STORAGE_KEY);
+        }
+      } else if (secureValue && asyncValue) {
+        await AsyncStorage.removeItem(MOBILE_SESSION_STORAGE_KEY);
       }
     }
 

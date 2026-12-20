@@ -1130,15 +1130,15 @@ export default function StoreScreen() {
               ) : (
                 <Text style={styles.topBarLabel}>Neara</Text>
               )}
-            </View>{
+            </View>
+            <LoadingCard
+              message="Loading store"
+              detail={
                 storeLoadingProgress.elapsedMs >= 18000
                   ? "Still loading store details... network is slow."
                   : storeLoadingProgress.message ||
                     "Fetching store details and products."
               }
-            <LoadingCard
-              message="Loading store"
-              detail="Fetching store details and products."
             />
             <View style={styles.skeletonStack}>
               <SkeletonCard height={320} />
