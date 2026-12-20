@@ -7,7 +7,6 @@ import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AppState,
-  type AppStateStatus,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -18,6 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { theme } from "@/constants/theme";
 import {
+  type BackendUser,
   buildSessionPatchFromAuthUser,
   fetchPaymentTransactionStatusWithBackend,
   initializeProSubscriptionWithBackend,
@@ -147,7 +147,7 @@ export default function UpgradeScreen() {
   const verifyPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<string | null | undefined>(AppState.currentState);
 
   const hydrated = true;
   const hasToken = session.isAuthenticated;
@@ -155,11 +155,7 @@ export default function UpgradeScreen() {
 
   const handleSuccessfulVerification = useCallback(
     async (
-      user: Awaited<
-        ReturnType<typeof verifyProSubscriptionWithBackend>
-      > extends { ok: true; user: infer U }
-        ? U
-        : never,
+      user: BackendUser,
       message?: string,
     ) => {
       if (!session.authToken) {

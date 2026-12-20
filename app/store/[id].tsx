@@ -16,7 +16,6 @@ import {
   Linking,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -31,7 +30,6 @@ import { AppImage, AppImageBackground } from "@/components/ui/app-image";
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { FullscreenImageGallery } from "@/components/ui/fullscreen-image-gallery";
 import { ProductImageGallery } from "@/components/ui/product-image-gallery";
-import { RemoteProductImage } from "@/components/ui/remote-product-image";
 import { SearchInput } from "@/components/ui/search-input";
 import {
   EmptyCard,

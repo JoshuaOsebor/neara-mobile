@@ -1,6 +1,13 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { Asset } from "expo-asset";
-import { Stack, usePathname, useRouter, useSegments } from "expo-router";
+import {
+  DarkTheme,
+  DefaultTheme,
+  Stack,
+  ThemeProvider,
+  usePathname,
+  useRouter,
+  useSegments,
+} from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StyleSheet, View } from "react-native";
 

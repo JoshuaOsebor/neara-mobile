@@ -46,7 +46,7 @@ export function isStoreSetupComplete(session: MobileUser) {
   });
 }
 
-export function resolveMyStoreHref(session: MobileUser): Href {
+export function resolveMyStoreHref(session: MobileUser): Href & string {
   if (!hasStoreModeAccess(session)) {
     return "/store-mode";
   }
@@ -58,8 +58,8 @@ export function resolveMyStoreHref(session: MobileUser): Href {
   }
 
   if (!isStoreSetupComplete(session)) {
-    return `/store/edit?store=${primaryStoreId}&setup=1` as Href;
+    return `/store/edit?store=${primaryStoreId}&setup=1` as Href & string;
   }
 
-  return `/store/${primaryStoreId}` as Href;
+  return `/store/${primaryStoreId}` as Href & string;
 }

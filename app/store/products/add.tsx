@@ -323,6 +323,7 @@ export default function AddStoreProductScreen() {
   const [backgroundUploadCount, setBackgroundUploadCount] = useState(0);
   const [lastAddedProduct, setLastAddedProduct] =
     useState<LastAddedProduct | null>(null);
+  const isSubmitting = submitMode !== null || isUploadingImage;
   const submitProgress = useProgressiveLoadingCopy({
     active: isSubmitting,
   });
@@ -332,7 +333,6 @@ export default function AddStoreProductScreen() {
     [selectedStoreId, storeOptions],
   );
 
-  const isSubmitting = submitMode !== null || isUploadingImage;
   const canDuplicate = Boolean(lastAddedProduct) && !isEditing;
 
   useEffect(() => {

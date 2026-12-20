@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -105,10 +105,12 @@ export default function HomeScreen() {
   const [isSearchOverlayOpen, setIsSearchOverlayOpen] = useState(false);
   const [overlaySearchQuery, setOverlaySearchQuery] = useState("");
   const [userInteractedWithMap, setUserInteractedWithMap] = useState(false);
+  const [mapFocusCoordinates, setMapFocusCoordinates] =
+    useState<UserCoordinates | null>(null);
   const [mapRecenterKey, setMapRecenterKey] = useState(0);
   const recentStores = useRecentStores();
   const wasReturnedFromStorePage = useRef(false);
-  const searchOverlayInputRef = useRef<TextInput | null>(null);
+  const searchOverlayInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const storeMarkersRef = useRef<StoreListItem[]>([]);
   const latestStoreFetchIdRef = useRef(0);
 
@@ -144,8 +146,6 @@ export default function HomeScreen() {
         : null,
     [focusLatitude, focusLongitude],
   );
-  const [mapFocusCoordinates, setMapFocusCoordinates] =
-    useState<UserCoordinates | null>(null);
   const isSmallScreen = windowWidth < 380;
   const isNarrowScreen = windowWidth < 340;
   const horizontalInset = isNarrowScreen ? 12 : isSmallScreen ? 14 : 18;

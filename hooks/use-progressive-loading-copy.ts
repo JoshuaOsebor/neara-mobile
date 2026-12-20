@@ -15,7 +15,7 @@ export function useProgressiveLoadingCopy({
   veryLongDelayMs = DEFAULT_VERY_LONG_DELAY_MS,
 }: ProgressiveLoadingCopyOptions) {
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [now, setNow] = useState<number>(Date.now());
+  const [now, setNow] = useState<number>(() => Date.now());
 
   useEffect(() => {
     if (!active) {

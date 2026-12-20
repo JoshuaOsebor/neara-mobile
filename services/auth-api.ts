@@ -7,7 +7,7 @@ import {
 } from "@/services/mobile-session";
 import { buildActiveRoles, getAccountType } from "@/services/role-access";
 
-type BackendUser = {
+export type BackendUser = {
   email: string;
   id: number | string;
   is_admin?: boolean;
@@ -486,16 +486,15 @@ export async function initializeProSubscriptionWithBackend(
   if (!result.ok || !result.data.reference) {
     if (__DEV__) {
       console.log("[paystack][frontend][pro-init] response:", {
-        code: result.code,
+        ...(result.ok ? {} : { code: result.code, error: result.error }),
         data: result.data,
-        error: result.error,
         ok: result.ok,
         status: result.status,
       });
     }
 
     return {
-      code: result.code,
+      code: result.ok ? undefined : result.code,
       error: result.ok
         ? "We couldn't start your upgrade right now."
         : result.error,
@@ -506,9 +505,7 @@ export async function initializeProSubscriptionWithBackend(
 
   if (__DEV__) {
     console.log("[paystack][frontend][pro-init] response:", {
-      code: result.code,
       data: result.data,
-      error: result.error,
       ok: result.ok,
       status: result.status,
     });
@@ -544,7 +541,7 @@ export async function verifyProSubscriptionWithBackend(
 
   if (!result.ok || !user) {
     return {
-      code: result.code,
+      code: result.ok ? undefined : result.code,
       error: result.ok ? "We couldn't confirm your payment yet." : result.error,
       ok: false as const,
       status: result.status,
@@ -610,7 +607,7 @@ export async function initializeStoreSubscriptionWithBackend(
     "/payments/store-subscriptions/initialize",
     {
       body: {
-        callback_url: payload.callbackUrl,
+        callback_url: payload.callbackUrl ?? null,
         mode: payload.mode,
         ...(payload.storeId !== undefined ? { store_id: payload.storeId } : {}),
       },
@@ -622,9 +619,8 @@ export async function initializeStoreSubscriptionWithBackend(
   if (!result.ok || !result.data.reference) {
     if (__DEV__) {
       console.log("[paystack][frontend][store-init] response:", {
-        code: result.code,
+        ...(result.ok ? {} : { code: result.code, error: result.error }),
         data: result.data,
-        error: result.error,
         ok: result.ok,
         status: result.status,
       });
@@ -640,7 +636,7 @@ export async function initializeStoreSubscriptionWithBackend(
         : undefined;
 
     return {
-      code: result.code,
+      code: result.ok ? undefined : result.code,
       error: result.ok
         ? "We couldn't start store payment right now."
         : result.error,
@@ -652,9 +648,7 @@ export async function initializeStoreSubscriptionWithBackend(
 
   if (__DEV__) {
     console.log("[paystack][frontend][store-init] response:", {
-      code: result.code,
       data: result.data,
-      error: result.error,
       ok: result.ok,
       status: result.status,
     });

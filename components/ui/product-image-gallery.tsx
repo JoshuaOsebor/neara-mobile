@@ -3,18 +3,18 @@ import {
   ScrollView,
   TouchableOpacity,
   View,
+  type StyleProp,
   type ViewStyle,
 } from "react-native";
 
 import { RemoteProductImage } from "@/components/ui/remote-product-image";
-import { theme } from "@/constants/theme";
 import { createThemedStyles } from "@/constants/color-mode";
 
 export type ProductImageGalleryProps = {
   images: string[];
   onImagePress?: (imageUrl: string, index: number) => void;
   productId?: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   size?: "small" | "medium" | "large";
   showDots?: boolean;
 };

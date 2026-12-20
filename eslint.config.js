@@ -7,4 +7,12 @@ module.exports = defineConfig([
   {
     ignores: ['.expo/*', 'dist/*'],
   },
+  {
+    // The backend is plain Node.js (CommonJS), not app code.
+    files: ['prototype/backend/**/*.js'],
+    languageOptions: {
+      globals: require('globals').node,
+      sourceType: 'commonjs',
+    },
+  },
 ]);

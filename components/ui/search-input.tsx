@@ -1,12 +1,11 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import type { RefObject } from "react";
+import type { ComponentRef, RefObject } from "react";
 import {
   Pressable,
   Text,
   TextInput,
   View,
   type StyleProp,
-  type TextInput as TextInputHandle,
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
@@ -16,7 +15,7 @@ import { theme } from "@/constants/theme";
 import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type SearchInputInputProps = TextInputProps & {
-  inputRef?: RefObject<TextInputHandle | null>;
+  inputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
   inputStyle?: StyleProp<TextStyle>;
   mode?: "input";
   onPress?: never;

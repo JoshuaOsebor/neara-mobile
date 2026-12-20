@@ -39,7 +39,7 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -119,7 +119,7 @@ export default function ChatThreadScreen() {
   const params = useLocalSearchParams();
   const router = useRouter();
   const session = useMobileSession();
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const lastAppliedDraftSeedRef = useRef("");
   const latestConversationLoadIdRef = useRef(0);
   const [conversation, setConversation] =

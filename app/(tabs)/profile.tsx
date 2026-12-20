@@ -251,13 +251,13 @@ const styles = createThemedStyles({
     borderRadius: 16,
     borderWidth: 1,
     marginTop: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
   noticeSubtext: {
     color: theme.colors.mutedText,
     fontSize: 12,
     marginTop: 6,
-  },
-    paddingHorizontal: 16,
-    paddingVertical: 14,
   },
   noticeText: {
     color: "#C7D2E5",

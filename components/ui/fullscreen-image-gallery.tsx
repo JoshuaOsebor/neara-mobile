@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -25,7 +25,7 @@ function FullscreenImageGalleryComponent({
 }: FullscreenImageGalleryProps) {
   const { height: viewportHeight, width: viewportWidth } = useWindowDimensions();
   const [activeImageIndex, setActiveImageIndex] = useState(initialIndex);
-  const scrollViewRef = useRef<ScrollView | null>(null);
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   const filteredImages = useMemo(
     () => images.filter(Boolean),

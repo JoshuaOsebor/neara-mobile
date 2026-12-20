@@ -1,12 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
-  type AppStateStatus,
   SafeAreaView,
   ScrollView,
   Text,
@@ -137,7 +136,7 @@ export default function StorePaymentScreen() {
   const paymentProgress = useProgressiveLoadingCopy({
     active: isBusy,
   });
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const appStateRef = useRef<string | null | undefined>(AppState.currentState);
   const isVerifyingPendingRef = useRef(false);
   const verifyPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -240,7 +239,7 @@ export default function StorePaymentScreen() {
         // Keep navigation snappy and refresh the full backend session in background.
         void refreshMobileSessionFromBackend({ force: true });
 
-        router.replace(redirectTarget);
+        router.replace(redirectTarget as Href);
         return;
       }
 
