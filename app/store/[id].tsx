@@ -1879,11 +1879,11 @@ const styles = StyleSheet.create({
     resizeMode: "cover",
   },
   heroOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(17, 24, 39, 0.24)",
   },
   heroGradientOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   heroContent: {
     padding: 22,
@@ -2277,7 +2277,7 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   imageModalBackdropPressable: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: theme.colors.surfaceOverlay,
   },
   imageModalCard: {

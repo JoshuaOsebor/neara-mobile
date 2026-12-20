@@ -579,7 +579,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   brandGlow: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: theme.colors.glow,
     borderRadius: 24,
   },

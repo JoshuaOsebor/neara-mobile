@@ -891,7 +891,7 @@ export default function ChatThreadScreen() {
                   "rgba(12, 18, 34, 0.96)",
                 ]}
                 pointerEvents="none"
-                style={StyleSheet.absoluteFillObject}
+                style={StyleSheet.absoluteFill}
               />
               <View style={styles.headerAvatar}>
                 <Text style={styles.headerAvatarText}>
@@ -922,7 +922,7 @@ export default function ChatThreadScreen() {
                 "rgba(4,10,20,1)",
               ]}
               pointerEvents="none"
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
             <View style={styles.threadTopGlow} />
 

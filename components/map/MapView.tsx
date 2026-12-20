@@ -1004,12 +1004,12 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   map: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     height: "100%",
     width: "100%",
   },
   mapShade: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   statusWrap: {
     left: 16,

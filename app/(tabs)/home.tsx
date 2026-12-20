@@ -1618,7 +1618,7 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   mapArea: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   homeTopOverlay: {
     position: "absolute",
@@ -1695,14 +1695,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   searchOverlayWrap: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 70,
     alignItems: "center",
     justifyContent: "flex-start",
     paddingHorizontal: 18,
   },
   searchOverlayBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(7,11,24,0.76)",
   },
   searchOverlayCard: {
@@ -2027,10 +2027,10 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(19,29,49,0.9)",
   },
   recentVisualImage: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   recentVisualFallback: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(74,136,255,0.18)",
@@ -2041,7 +2041,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   recentVisualOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(10, 15, 31, 0.22)",
   },
   recentAvatar: {

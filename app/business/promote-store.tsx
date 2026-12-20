@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#0A0F1F",
   },
   background: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "#0A0F1F",
   },
   loadingWrap: {

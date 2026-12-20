@@ -326,7 +326,7 @@ const styles = StyleSheet.create({
     position: "relative",
   },
   heroGlow: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "transparent",
     borderRadius: 34,
     shadowColor: "#4A88FF",

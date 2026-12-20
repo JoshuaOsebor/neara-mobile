@@ -484,9 +484,12 @@ async function executeMobileApiRequest<T>({
       const controller = new AbortController();
       const timeoutMs =
         overrideTimeoutMs ??
+        // With a single backend there is nothing to "discover": use the full
+        // timeout so a sleeping (cold-starting) server has time to wake up.
+        (candidates.length === 1 ||
         (candidateIndex === 0 &&
-        attemptIndex === 0 &&
-        readCachedBaseUrl(requestPath) === apiBase
+          attemptIndex === 0 &&
+          readCachedBaseUrl(requestPath) === apiBase)
           ? REQUEST_TIMEOUT_MS
           : DISCOVERY_TIMEOUT_MS);
       const timeout = setTimeout(() => controller.abort(), timeoutMs);

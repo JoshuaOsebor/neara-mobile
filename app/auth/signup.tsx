@@ -526,7 +526,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   brandGlow: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: theme.colors.glow,
     borderRadius: 22,
   },

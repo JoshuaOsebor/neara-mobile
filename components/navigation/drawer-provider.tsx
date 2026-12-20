@@ -210,7 +210,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
             <View style={styles.overlay}>
               <Pressable
                 onPress={closeDrawer}
-                style={StyleSheet.absoluteFillObject}
+                style={StyleSheet.absoluteFill}
               />
             </View>
 
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
     justifyContent: "flex-start",
   },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(0,0,0,0.64)",
   },
   drawerWrap: {
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
     elevation: 16,
   },
   drawerBackground: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   drawerGlow: {
     position: "absolute",
