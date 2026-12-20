@@ -191,6 +191,32 @@ export function leaveChatConversationRoom(conversationId: number | string) {
   });
 }
 
+let socketUsers = 0;
+
+/**
+ * Shared connection: each screen that needs live chat calls this and runs the
+ * returned release function when done. The socket closes only after the last
+ * screen lets go, so opening a chat doesn't cut off the chat list behind it.
+ */
+export function retainChatSocket(token: string) {
+  socketUsers += 1;
+  connectChatSocket(token);
+  let released = false;
+
+  return () => {
+    if (released) {
+      return;
+    }
+
+    released = true;
+    socketUsers = Math.max(0, socketUsers - 1);
+
+    if (socketUsers === 0) {
+      disconnectChatSocket();
+    }
+  };
+}
+
 export function subscribeChatRealtimeMessages(handler: ChatMessageHandler) {
   messageHandlers.add(handler);
 

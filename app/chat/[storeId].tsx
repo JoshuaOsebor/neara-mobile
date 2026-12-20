@@ -20,8 +20,7 @@ import {
 } from "@/services/chat-local-visibility";
 import { buildChatRequestMessage } from "@/services/chat-request";
 import {
-  connectChatSocket,
-  disconnectChatSocket,
+  retainChatSocket,
   joinChatConversationRoom,
   leaveChatConversationRoom,
   subscribeChatRealtimeMessages,
@@ -342,11 +341,7 @@ export default function ChatThreadScreen() {
       return;
     }
 
-    connectChatSocket(session.authToken);
-
-    return () => {
-      disconnectChatSocket();
-    };
+    return retainChatSocket(session.authToken);
   }, [session.authToken]);
 
   useEffect(() => {
@@ -415,9 +410,18 @@ export default function ChatThreadScreen() {
           return left.id - right.id;
         });
 
+        // A message from the other person while this chat is open counts as
+        // unread for a moment; the mark-as-read effect then clears it, so the
+        // chat list doesn't show a badge for something already seen.
+        const isFromOtherPerson =
+          String(incomingMessage.sender_id) !== String(session.id);
+
         return {
           ...currentConversation,
           messages: nextMessages,
+          unread_count: isFromOtherPerson
+            ? (currentConversation.unread_count ?? 0) + 1
+            : currentConversation.unread_count,
         };
       });
 
@@ -455,7 +459,7 @@ export default function ChatThreadScreen() {
     return () => {
       unsubscribe();
     };
-  }, [conversation?.id, conversationId]);
+  }, [conversation?.id, conversationId, session.id]);
 
   const handleSend = async () => {
     const trimmedDraft = draft.trim();

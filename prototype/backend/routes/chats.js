@@ -809,11 +809,15 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
     await client.query(
       `
         UPDATE conversations
-        SET updated_at = $2,
-            user_last_read_at = $2
-        WHERE id = $1
+        SET updated_at = m.created_at,
+            user_last_read_at = m.created_at
+        FROM messages m
+        WHERE conversations.id = $1
+          AND m.id = $2
       `,
-      [conversationId, message.created_at],
+      // Copy the timestamp inside Postgres: going through JavaScript drops
+      // microseconds, which left the newest message counted as unread.
+      [conversationId, message.id],
     );
 
     await client.query("COMMIT");
@@ -1025,11 +1029,13 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
     await client.query(
       `
         UPDATE conversations
-        SET updated_at = $2,
-            ${readColumn} = $2
-        WHERE id = $1
+        SET updated_at = m.created_at,
+            ${readColumn} = m.created_at
+        FROM messages m
+        WHERE conversations.id = $1
+          AND m.id = $2
       `,
-      [conversationId, message.created_at],
+      [conversationId, message.id],
     );
 
     await client.query("COMMIT");
@@ -1144,29 +1150,25 @@ router.post("/:conversationId/read", authMiddleware, async (req, res) => {
       });
     }
 
-    const latestMessageResult = await client.query(
-      `
-        SELECT created_at
-        FROM messages
-        WHERE conversation_id = $1
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1
-      `,
-      [conversationId],
-    );
-
-    const readAt =
-      latestMessageResult.rows[0]?.created_at || new Date().toISOString();
     const readColumn =
       viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
 
+    // Done entirely in Postgres so the full microsecond timestamp is kept
+    // (a JavaScript Date only holds milliseconds, which left the newest
+    // message unread). GREATEST keeps the read marker from moving backwards.
     await client.query(
       `
         UPDATE conversations
-        SET ${readColumn} = $2
+        SET ${readColumn} = GREATEST(
+          COALESCE(${readColumn}, '-infinity'::TIMESTAMPTZ),
+          COALESCE(
+            (SELECT MAX(created_at) FROM messages WHERE conversation_id = $1),
+            NOW()
+          )
+        )
         WHERE id = $1
       `,
-      [conversationId, readAt],
+      [conversationId],
     );
 
     const detail = await getConversationDetailForViewer(

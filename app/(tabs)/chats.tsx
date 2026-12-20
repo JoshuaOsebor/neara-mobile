@@ -17,11 +17,16 @@ import {
   LoadingCard,
   SkeletonCard,
 } from "@/components/ux-state";
+import { UnreadCountBadge } from "@/components/chat/unread-count-badge";
 import { theme } from "@/constants/theme";
 import {
   fetchChatConversations,
   type ChatConversationSummary,
 } from "@/services/chat-api";
+import {
+  retainChatSocket,
+  subscribeChatRealtimeMessages,
+} from "@/services/chat-socket";
 import { useMobileSession } from "@/services/mobile-session";
 import { getFreeMessagesRemaining } from "@/services/role-access";
 import { createThemedStyles } from "@/constants/color-mode";
@@ -51,7 +56,7 @@ export default function ChatsTab() {
     }
   }, [router, session.isAuthenticated, session.isPro, session.isStoreOwner]);
 
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (options?: { silent?: boolean }) => {
     if (!session.isAuthenticated || !session.authToken) {
       return;
     }
@@ -59,10 +64,16 @@ export default function ChatsTab() {
     const loadId = latestLoadIdRef.current + 1;
     latestLoadIdRef.current = loadId;
 
-    setIsLoading(true);
-    setErrorMessage("");
+    const silent = options?.silent === true;
 
-    const result = await fetchChatConversations(session.authToken, "user");
+    if (!silent) {
+      setIsLoading(true);
+      setErrorMessage("");
+    }
+
+    const result = await fetchChatConversations(session.authToken, "user", {
+      force: silent,
+    });
 
     if (latestLoadIdRef.current !== loadId) {
       return;
@@ -93,6 +104,41 @@ export default function ChatsTab() {
       };
     }, [loadConversations]),
   );
+
+  // Live updates while this list is on screen: a new message refreshes the
+  // list so its unread count and preview appear straight away.
+  useFocusEffect(
+    useCallback(() => {
+      if (!session.authToken) {
+        return undefined;
+      }
+
+      const release = retainChatSocket(session.authToken);
+      const unsubscribe = subscribeChatRealtimeMessages((message) => {
+        if (String(message.sender_id) !== String(session.id)) {
+          void loadConversations({ silent: true });
+        }
+      });
+
+      return () => {
+        unsubscribe();
+        release();
+      };
+    }, [loadConversations, session.authToken, session.id]),
+  );
+
+  // Opening a chat clears its badge immediately (the chat screen tells the
+  // server it was read).
+  const openConversation = (conversation: ChatConversationSummary) => {
+    setConversations((current) =>
+      current.map((item) =>
+        item.id === conversation.id
+          ? { ...item, has_unread: false, unread_count: 0 }
+          : item,
+      ),
+    );
+    router.push(`/chat/${conversation.store_id}?conversationId=${conversation.id}`);
+  };
 
   if (!session.isAuthenticated || session.isStoreOwner) {
     return (
@@ -189,11 +235,7 @@ export default function ChatsTab() {
                 {conversations.map((conversation) => (
                   <Pressable
                     key={conversation.id}
-                    onPress={() =>
-                      router.push(
-                        `/chat/${conversation.store_id}?conversationId=${conversation.id}`,
-                      )
-                    }
+                    onPress={() => openConversation(conversation)}
                     style={({ pressed }) => [
                       styles.card,
                       pressed && styles.cardPressed,
@@ -210,19 +252,35 @@ export default function ChatsTab() {
                           {conversation.store_name}
                         </Text>
                       </View>
-                      <Text style={styles.timeText}>
-                        {conversation.last_message_at || conversation.updated_at
-                          ? new Date(
-                              conversation.last_message_at ||
-                                conversation.updated_at,
-                            ).toLocaleDateString("en-NG", {
-                              day: "numeric",
-                              month: "short",
-                            })
-                          : ""}
-                      </Text>
+                      <View style={styles.cardMeta}>
+                        <Text
+                          style={[
+                            styles.timeText,
+                            conversation.unread_count > 0 &&
+                              styles.timeTextUnread,
+                          ]}
+                        >
+                          {conversation.last_message_at ||
+                          conversation.updated_at
+                            ? new Date(
+                                conversation.last_message_at ||
+                                  conversation.updated_at,
+                              ).toLocaleDateString("en-NG", {
+                                day: "numeric",
+                                month: "short",
+                              })
+                            : ""}
+                        </Text>
+                        <UnreadCountBadge count={conversation.unread_count} />
+                      </View>
                     </View>
-                    <Text numberOfLines={2} style={styles.preview}>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.preview,
+                        conversation.unread_count > 0 && styles.previewUnread,
+                      ]}
+                    >
                       {conversation.last_message || "No messages."}
                     </Text>
                   </Pressable>
@@ -399,5 +457,17 @@ const styles = createThemedStyles({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 12,
+  },
+  cardMeta: {
+    alignItems: "flex-end",
+    gap: 6,
+  },
+  timeTextUnread: {
+    color: theme.colors.accent,
+    fontWeight: "700",
+  },
+  previewUnread: {
+    color: theme.colors.text,
+    fontWeight: "600",
   },
 });
