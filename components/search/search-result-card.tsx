@@ -3,7 +3,6 @@ import {
   Animated,
   Easing,
   Pressable,
-  StyleSheet,
   Text,
   useWindowDimensions,
   View,
@@ -14,6 +13,7 @@ import {
 import { ProductImageGallery } from "@/components/ui/product-image-gallery";
 import { RemoteProductImage } from "@/components/ui/remote-product-image";
 import { theme } from "@/constants/theme";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export type SearchResultCardVariant = {
   key: string;
@@ -275,7 +275,7 @@ function SearchResultCardComponent({
 
 export const SearchResultCard = memo(SearchResultCardComponent);
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   card: {
     borderRadius: 20,
     borderWidth: 1,

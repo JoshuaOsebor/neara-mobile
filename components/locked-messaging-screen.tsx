@@ -1,6 +1,11 @@
 import { type Href, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackPillButton } from "@/components/ui/back-pill-button";
@@ -8,6 +13,7 @@ import { ScreenCard } from "@/components/ui/screen-card";
 import { theme } from "@/constants/theme";
 import { useMobileSession } from "@/services/mobile-session";
 import { navigateBackOrFallback } from "@/services/navigation";
+import { createThemedStyles } from "@/constants/color-mode";
 
 const NEARA_PRO_TRUST_TEXT = "Cancel anytime. No hidden fees.";
 
@@ -29,7 +35,7 @@ export function LockedMessagingScreen({
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -78,7 +84,7 @@ export function LockedMessagingScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",
@@ -155,4 +161,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: "center",
   },
+}, {
+  keepColor: ["primaryButtonText"],
 });

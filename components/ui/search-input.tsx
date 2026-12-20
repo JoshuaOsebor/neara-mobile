@@ -2,7 +2,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import type { RefObject } from "react";
 import {
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type SearchInputInputProps = TextInputProps & {
   inputRef?: RefObject<TextInputHandle | null>;
@@ -39,7 +39,7 @@ export function SearchInput(props: SearchInputProps) {
 
   return (
     <View style={[styles.wrap, style]}>
-      <Ionicons color={theme.colors.mutedText} name="search" size={20} />
+      <Ionicons color={tc(theme.colors.mutedText)} name="search" size={20} />
       {props.mode === "pressable" ? (
         <Pressable onPress={props.onPress} style={styles.pressable}>
           <Text numberOfLines={1} style={styles.placeholder}>
@@ -61,8 +61,8 @@ export function SearchInput(props: SearchInputProps) {
               {...inputProps}
               ref={inputRef}
               placeholder={placeholder}
-              placeholderTextColor={theme.colors.mutedText}
-              selectionColor={theme.colors.accent}
+              placeholderTextColor={tc(theme.colors.mutedText)}
+              selectionColor={tc(theme.colors.accent)}
               style={[styles.input, inputStyle]}
             />
           );
@@ -72,7 +72,7 @@ export function SearchInput(props: SearchInputProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   wrap: {
     alignItems: "center",
     backgroundColor: theme.form.inputBackground,

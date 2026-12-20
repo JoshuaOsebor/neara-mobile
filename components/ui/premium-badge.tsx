@@ -1,7 +1,12 @@
-import { StyleSheet, Text, View, type ViewStyle } from "react-native";
+import {
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
 import { NEARA_PRO_BADGE_LABEL } from "@/services/role-access";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export function PremiumBadge({ style }: { style?: ViewStyle }) {
   return (
@@ -11,7 +16,7 @@ export function PremiumBadge({ style }: { style?: ViewStyle }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   badge: {
     alignItems: "center",
     alignSelf: "flex-start",

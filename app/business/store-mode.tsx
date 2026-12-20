@@ -1,12 +1,18 @@
 import { useMobileSession } from "@/services/mobile-session";
 import { useRouter } from "expo-router";
 import React, { useEffect } from "react";
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  SafeAreaView,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { Button } from "@/components/ui/button";
 import { ScreenCard } from "@/components/ui/screen-card";
 import { theme } from "@/constants/theme";
+import { createThemedStyles } from "@/constants/color-mode";
 
 interface StorePlan {
   id: "basic" | "pro";
@@ -225,7 +231,7 @@ export default function StoreModeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     flex: 1,
     backgroundColor: "transparent",
@@ -476,4 +482,6 @@ const styles = StyleSheet.create({
     color: "#667892",
     fontSize: 12,
   },
+}, {
+  keepColor: ["resumeButtonText","buttonTextRecommended"],
 });

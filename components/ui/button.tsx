@@ -3,7 +3,6 @@ import { useRef } from "react";
 import {
   Animated,
   Pressable,
-  StyleSheet,
   Text,
   View,
   type StyleProp,
@@ -11,6 +10,7 @@ import {
 } from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -71,11 +71,9 @@ export function Button({
             ]}
           >
             <LinearGradient
-              colors={
-                disabled
+              colors={tc(disabled
                   ? theme.gradients.primaryButtonDisabled
-                  : theme.gradients.primaryButton
-              }
+                  : theme.gradients.primaryButton, "background")}
               end={{ x: 1, y: 1 }}
               start={{ x: 0, y: 0 }}
               style={styles.primaryFill}
@@ -115,7 +113,7 @@ export function Button({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   button: {
     alignItems: "center",
     justifyContent: "center",
@@ -230,4 +228,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: theme.button.radius,
     backgroundColor: theme.button.secondaryHighlight,
   },
+}, {
+  keepColor: ["label", "primaryLabel", "primaryLabelDisabled"],
 });

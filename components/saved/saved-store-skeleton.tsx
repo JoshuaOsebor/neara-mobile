@@ -1,5 +1,10 @@
 import { useEffect, useRef } from "react";
-import { Animated, Easing, StyleSheet, View } from "react-native";
+import {
+  Animated,
+  Easing,
+  View,
+} from "react-native";
+import { createThemedStyles } from "@/constants/color-mode";
 
 function useShimmerOpacity() {
   const shimmer = useRef(new Animated.Value(0)).current;
@@ -54,7 +59,7 @@ export function SavedStoreSkeleton() {
 
 const SHIMMER = "rgba(255,255,255,0.06)";
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   card: {
     backgroundColor: "rgba(17,24,39,0.72)",
     borderColor: "rgba(255,255,255,0.08)",

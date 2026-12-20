@@ -1,7 +1,13 @@
 import { useEffect, useRef } from "react";
-import { Animated, Easing, Image, StyleSheet, Text } from "react-native";
+import {
+  Animated,
+  Easing,
+  Image,
+  Text,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles } from "@/constants/color-mode";
 
 const LOGO_SOURCE = require("../assets/images/icon-transparent.png");
 const FADE_OUT_DURATION_MS = 450;
@@ -64,7 +70,7 @@ export function LaunchLoadingScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     flex: 1,
     backgroundColor: "transparent",

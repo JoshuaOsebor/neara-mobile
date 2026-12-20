@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -26,6 +25,7 @@ import {
 } from "@/services/chat-api";
 import { useMobileSession } from "@/services/mobile-session";
 import { resolveMyStoreHref } from "@/services/store-navigation";
+import { createThemedStyles } from "@/constants/color-mode";
 
 function getOwnerConversationStatus(
   conversation: ChatConversationSummary,
@@ -128,7 +128,7 @@ export default function StoreChatsScreen() {
   if (!session.isAuthenticated || !session.isStoreOwner || !session.isPro) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Checking store chats access...</Text>
         </View>
@@ -138,7 +138,7 @@ export default function StoreChatsScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -236,7 +236,7 @@ export default function StoreChatsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

@@ -14,6 +14,7 @@ import { BackPillButton } from "@/components/ui/back-pill-button";
 import {
   useMobileSession,
 } from "@/services/mobile-session";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 interface FeatureCardProps {
   title: string;
@@ -121,11 +122,11 @@ export default function PromoteStorePage() {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
         <LinearGradient
-          colors={[
+          colors={tc([
             "rgba(74,136,255,0.16)",
             "transparent",
             "rgba(10,15,31,1)",
-          ]}
+          ], "background")}
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 1 }}
           style={styles.container}
@@ -145,7 +146,7 @@ export default function PromoteStorePage() {
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
       <LinearGradient
-        colors={["rgba(74,136,255,0.16)", "transparent", "rgba(10,15,31,1)"]}
+        colors={tc(["rgba(74,136,255,0.16)", "transparent", "rgba(10,15,31,1)"], "background")}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         style={styles.container}
@@ -200,7 +201,7 @@ export default function PromoteStorePage() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "#0A0F1F",
@@ -408,4 +409,6 @@ const styles = StyleSheet.create({
   actionButtonTextPrimary: {
     color: "#0A0F1F",
   },
+}, {
+  keepColor: ["actionButtonTextPrimary"],
 });

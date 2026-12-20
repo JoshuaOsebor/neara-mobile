@@ -9,7 +9,6 @@ import {
   type AppStateStatus,
   SafeAreaView,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -29,6 +28,7 @@ import {
   useMobileSession,
 } from "@/services/mobile-session";
 import { navigateBackOrFallback } from "@/services/navigation";
+import { createThemedStyles } from "@/constants/color-mode";
 
 const STORE_PLAN_META = {
   description:
@@ -490,7 +490,7 @@ export default function StorePaymentScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <ScrollView
         bounces={false}
         contentContainerStyle={styles.scrollContent}
@@ -628,7 +628,7 @@ export default function StorePaymentScreen() {
 
 const BORDER = theme.colors.borderStrong;
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

@@ -1,8 +1,11 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { StyleSheet, TouchableOpacity } from "react-native";
+import {
+  TouchableOpacity,
+} from "react-native";
 
 import { useDrawer } from "@/components/navigation/drawer-provider";
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 export function HamburgerButton() {
   const { openDrawer } = useDrawer();
@@ -13,12 +16,12 @@ export function HamburgerButton() {
       onPress={openDrawer}
       style={styles.button}
     >
-      <Ionicons color={theme.colors.text} name="menu" size={24} />
+      <Ionicons color={tc(theme.colors.text)} name="menu" size={24} />
     </TouchableOpacity>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   button: {
     width: 56,
     height: 56,

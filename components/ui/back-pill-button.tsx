@@ -3,7 +3,6 @@ import { useRef } from "react";
 import {
   Animated,
   Pressable,
-  StyleSheet,
   Text,
   type StyleProp,
   type ViewStyle,
@@ -11,6 +10,7 @@ import {
 
 import { theme } from "@/constants/theme";
 import { navigateBackOrFallback } from "@/services/navigation";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export function BackPillButton({
   fallbackHref,
@@ -71,7 +71,7 @@ export function BackPillButton({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   button: {
     backgroundColor: theme.button.secondaryBackground,
     borderColor: theme.colors.borderStrong,

@@ -3,7 +3,6 @@ import { StatusBar } from "expo-status-bar";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -27,6 +26,7 @@ import {
   type SearchCardRecord,
   type SearchFilters,
 } from "@/services/search-data";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 const DISTANCE_FILTERS = [
   { key: "any", label: "Any distance", value: null as number | null },
@@ -270,7 +270,7 @@ export default function SearchTab() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <View style={styles.screen}>
         <View
           style={[
@@ -290,8 +290,8 @@ export default function SearchTab() {
               onChangeText={setQuery}
               onSubmitEditing={handleSubmitSearch}
               placeholder="Search products or stores"
-              placeholderTextColor={theme.colors.mutedText}
-              selectionColor={theme.colors.accent}
+              placeholderTextColor={tc(theme.colors.mutedText)}
+              selectionColor={tc(theme.colors.accent)}
               style={styles.searchInput}
               returnKeyType="search"
               autoFocus
@@ -351,8 +351,8 @@ export default function SearchTab() {
               value={categoryFilter}
               onChangeText={setCategoryFilter}
               placeholder="Category (e.g. groceries)"
-              placeholderTextColor={theme.colors.mutedText}
-              selectionColor={theme.colors.accent}
+              placeholderTextColor={tc(theme.colors.mutedText)}
+              selectionColor={tc(theme.colors.accent)}
               style={styles.categoryInput}
               returnKeyType="done"
             />
@@ -488,7 +488,7 @@ export default function SearchTab() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: { flex: 1, backgroundColor: "transparent" },
   screen: { flex: 1, backgroundColor: "transparent" },
   searchTopBar: {

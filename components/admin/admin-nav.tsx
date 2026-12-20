@@ -1,7 +1,12 @@
 import { usePathname, useRouter } from "expo-router";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles } from "@/constants/color-mode";
 
 const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "Overview" },
@@ -38,7 +43,7 @@ export function AdminNav() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   wrap: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -12,7 +12,6 @@ import {
   LayoutAnimation,
   Platform,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   UIManager,
@@ -33,6 +32,7 @@ import {
   hasPlaceAutocompleteToken,
   type PlaceSuggestion,
 } from "@/services/place-autocomplete";
+import { createThemedStyles, tc, useColorScheme } from "@/constants/color-mode";
 
 export type StoreCoordinates = {
   latitude: number;
@@ -67,6 +67,7 @@ export const StoreLocationPicker = forwardRef<
   ref,
 ) {
   const mapRef = useRef<MapView | null>(null);
+  const colorScheme = useColorScheme();
   const requestSequenceRef = useRef(0);
   const hasSubmittedSearchRef = useRef(false);
   const { width } = useWindowDimensions();
@@ -335,7 +336,7 @@ export const StoreLocationPicker = forwardRef<
             void handleSubmitEditing();
           }}
           placeholder="Search area: Ogudu, Yaba, Lekki Phase 1"
-          placeholderTextColor={theme.colors.mutedText}
+          placeholderTextColor={tc(theme.colors.mutedText)}
           returnKeyType="search"
           style={styles.searchInput}
           value={searchQuery}
@@ -343,7 +344,7 @@ export const StoreLocationPicker = forwardRef<
 
         {isSearching ? (
           <View style={styles.searchStatusRow}>
-            <ActivityIndicator color={theme.colors.accent} size="small" />
+            <ActivityIndicator color={tc(theme.colors.accent)} size="small" />
             <Text style={styles.searchStatusText}>Searching...</Text>
           </View>
         ) : null}
@@ -387,6 +388,7 @@ export const StoreLocationPicker = forwardRef<
           initialRegion={region}
           ref={mapRef}
           mapType="standard"
+          userInterfaceStyle={colorScheme}
           onRegionChangeComplete={setDisplayRegion}
           onPress={handleMapPress}
           region={displayRegion}
@@ -441,7 +443,7 @@ export const StoreLocationPicker = forwardRef<
   );
 });
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     borderColor: "rgba(255,255,255,0.10)",
     borderRadius: 24,

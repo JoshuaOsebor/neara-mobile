@@ -3,7 +3,6 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -20,6 +19,7 @@ import {
   useRecentStores,
   useSavedStores,
 } from "@/services/saved-stores";
+import { createThemedStyles } from "@/constants/color-mode";
 
 function formatStoreMeta(category?: string | null, address?: string | null) {
   const parts = [category, address]
@@ -51,7 +51,7 @@ export default function CartScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -164,7 +164,7 @@ export default function CartScreen() {
 
 const BORDER = "rgba(255,255,255,0.10)";
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,
@@ -361,4 +361,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     marginTop: 8,
   },
+}, {
+  keepColor: ["primaryButtonText"],
 });

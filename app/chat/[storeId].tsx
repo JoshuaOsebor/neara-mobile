@@ -54,6 +54,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 const { width } = Dimensions.get("window");
 
@@ -874,7 +875,7 @@ export default function ChatThreadScreen() {
                 onPress={handleClearChatForMe}
                 style={styles.headerClearButton}
               >
-                <Ionicons color="#BFD0FF" name="trash-outline" size={16} />
+                <Ionicons color={tc("#BFD0FF")} name="trash-outline" size={16} />
                 <Text style={styles.headerClearButtonText}>Clear chat</Text>
               </TouchableOpacity>
             </View>
@@ -885,11 +886,11 @@ export default function ChatThreadScreen() {
               style={styles.headerCard}
             >
               <LinearGradient
-                colors={[
+                colors={tc([
                   "rgba(84, 140, 255, 0.22)",
                   "rgba(22, 34, 58, 0.92)",
                   "rgba(12, 18, 34, 0.96)",
-                ]}
+                ], "background")}
                 pointerEvents="none"
                 style={StyleSheet.absoluteFill}
               />
@@ -908,19 +909,19 @@ export default function ChatThreadScreen() {
                 </Text>
               </View>
               <View style={styles.headerChevronWrap}>
-                <Ionicons color="#A9C7FF" name="storefront-outline" size={18} />
-                <Ionicons color="#7F8EAD" name="chevron-forward" size={16} />
+                <Ionicons color={tc("#A9C7FF")} name="storefront-outline" size={18} />
+                <Ionicons color={tc("#7F8EAD")} name="chevron-forward" size={16} />
               </View>
             </TouchableOpacity>
           </View>
 
           <View style={styles.threadShell}>
             <LinearGradient
-              colors={[
+              colors={tc([
                 "rgba(10,15,31,0.96)",
                 "rgba(8,12,24,0.98)",
                 "rgba(4,10,20,1)",
-              ]}
+              ], "background")}
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
             />
@@ -1120,25 +1121,25 @@ export default function ChatThreadScreen() {
                                   <View style={styles.messageStatusWrap}>
                                     {ownStatus === "sending" ? (
                                       <Ionicons
-                                        color="rgba(191,219,254,0.8)"
+                                        color={tc("rgba(191,219,254,0.8)")}
                                         name="time-outline"
                                         size={12}
                                       />
                                     ) : ownStatus === "read" ? (
                                       <Ionicons
-                                        color="#4A88FF"
+                                        color={tc("#4A88FF")}
                                         name="checkmark-done"
                                         size={13}
                                       />
                                     ) : ownStatus === "delivered" ? (
                                       <Ionicons
-                                        color="rgba(191,219,254,0.84)"
+                                        color={tc("rgba(191,219,254,0.84)")}
                                         name="checkmark-done"
                                         size={13}
                                       />
                                     ) : (
                                       <Ionicons
-                                        color="rgba(191,219,254,0.84)"
+                                        color={tc("rgba(191,219,254,0.84)")}
                                         name="checkmark"
                                         size={12}
                                       />
@@ -1170,7 +1171,7 @@ export default function ChatThreadScreen() {
                     <View style={styles.messageMetaRow}>
                       <Text style={styles.ownMessageTime}>Draft</Text>
                       <Ionicons
-                        color="rgba(191,219,254,0.72)"
+                        color={tc("rgba(191,219,254,0.72)")}
                         name="create-outline"
                         size={12}
                       />
@@ -1199,7 +1200,7 @@ export default function ChatThreadScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     flex: 1,
     backgroundColor: "transparent",

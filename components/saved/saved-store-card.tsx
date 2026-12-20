@@ -1,7 +1,6 @@
 import { memo } from "react";
 import {
   Pressable,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -11,6 +10,7 @@ import {
 import { AppImage } from "@/components/ui/app-image";
 import { theme } from "@/constants/theme";
 import type { SavedStoreRecord } from "@/services/saved-stores";
+import { createThemedStyles } from "@/constants/color-mode";
 
 function formatStoreArea(address?: string | null) {
   if (!address) {
@@ -121,7 +121,7 @@ function SavedStoreCardComponent({
 
 export const SavedStoreCard = memo(SavedStoreCardComponent);
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   card: {
     backgroundColor: "rgba(255,255,255,0.04)",
     borderColor: "rgba(255,255,255,0.08)",

@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button } from "@/components/ui/button";
+import { NearaLogo } from "@/components/ui/neara-logo";
 import { theme } from "@/constants/theme";
 import {
   buildSessionPatchFromAuthUser,
@@ -28,6 +29,7 @@ import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type Notice = {
   type: "error" | "success";
@@ -112,33 +114,6 @@ export default function SignupScreen() {
     );
   }, [hasSession, router, session.isStoreOwner, session.primaryStoreId]);
 
-  const canSubmit = useMemo(() => {
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
-
-    return (
-      trimmedName.length > 0 &&
-      trimmedEmail.length > 0 &&
-      password.length >= 6 &&
-      confirmPassword.length >= 6 &&
-      !errors.name &&
-      !errors.email &&
-      !errors.password &&
-      !errors.confirmPassword &&
-      !isSubmitting
-    );
-  }, [
-    confirmPassword.length,
-    email,
-    errors.confirmPassword,
-    errors.email,
-    errors.name,
-    errors.password,
-    isSubmitting,
-    name,
-    password.length,
-  ]);
-
   const setFieldValue = (
     field: "name" | "email" | "password" | "confirmPassword",
     value: string,
@@ -153,35 +128,30 @@ export default function SignupScreen() {
       setConfirmPassword(value);
     }
 
+    // While typing, only clear errors that are now fixed (full validation runs
+    // on blur and on submit), so autofill / password managers never leave the
+    // form stuck.
     setErrors((current) => {
       const next = { ...current };
-      const fieldError = getSignupFieldError(
-        field,
-        value,
-        field === "password" ? confirmPassword : password,
-      );
+      const nextPassword = field === "password" ? value : password;
+      const nextConfirm = field === "confirmPassword" ? value : confirmPassword;
 
-      if (fieldError) {
-        next[field] = fieldError;
-      } else {
+      if (
+        next[field] &&
+        !getSignupFieldError(
+          field,
+          value,
+          field === "confirmPassword" ? nextPassword : undefined,
+        )
+      ) {
         delete next[field];
       }
 
-      if (field === "password" || field === "confirmPassword") {
-        const nextConfirm =
-          field === "confirmPassword" ? value : confirmPassword;
-        const nextPassword = field === "password" ? value : password;
-        const confirmError = getSignupFieldError(
-          "confirmPassword",
-          nextConfirm,
-          nextPassword,
-        );
-
-        if (confirmError) {
-          next.confirmPassword = confirmError;
-        } else {
-          delete next.confirmPassword;
-        }
+      if (
+        next.confirmPassword &&
+        !getSignupFieldError("confirmPassword", nextConfirm, nextPassword)
+      ) {
+        delete next.confirmPassword;
       }
 
       return next;
@@ -201,6 +171,10 @@ export default function SignupScreen() {
           : field === "password"
             ? password
             : confirmPassword;
+
+    if (!value) {
+      return;
+    }
 
     setErrors((current) => {
       const next = { ...current };
@@ -278,19 +252,14 @@ export default function SignupScreen() {
     await refreshMobileSessionFromBackend({ force: true });
 
     setIsSubmitting(false);
-    setNotice({
-      type: "success",
-      text: result.message || "Account created successfully.",
-    });
     showFlashFeedback(result.message || "Account created.");
-
-    router.replace("/(tabs)/home");
+    // Navigation happens once, in the session effect above.
   };
 
   if (hasSession) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Opening your account...</Text>
         </View>
@@ -300,7 +269,7 @@ export default function SignupScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -328,7 +297,7 @@ export default function SignupScreen() {
                 </View>
                 <View style={styles.brandMark}>
                   <View style={styles.brandGlow} />
-                  <Text style={styles.brandMarkText}>N</Text>
+                  <NearaLogo size={48} />
                 </View>
                 <View style={styles.brandTextWrap}>
                   <Text style={styles.brandTitle}>Neara</Text>
@@ -343,13 +312,15 @@ export default function SignupScreen() {
                     <View
                       style={[styles.inputShell, errors.name && styles.inputShellError]}
                     >
-                      <Ionicons color="#7F8EAD" name="person-outline" size={18} />
+                      <Ionicons color={tc("#7F8EAD")} name="person-outline" size={18} />
                       <TextInput
                         onBlur={() => handleFieldBlur("name")}
                         onChangeText={(value) => setFieldValue("name", value)}
+                        autoComplete="name"
+                        textContentType="name"
                         placeholder="Enter your full name"
-                        placeholderTextColor={theme.colors.mutedText}
-                        selectionColor={theme.colors.accent}
+                        placeholderTextColor={tc(theme.colors.mutedText)}
+                        selectionColor={tc(theme.colors.accent)}
                         style={styles.input}
                         value={name}
                       />
@@ -362,15 +333,18 @@ export default function SignupScreen() {
                     <View
                       style={[styles.inputShell, errors.email && styles.inputShellError]}
                     >
-                      <Ionicons color="#7F8EAD" name="mail-outline" size={18} />
+                      <Ionicons color={tc("#7F8EAD")} name="mail-outline" size={18} />
                       <TextInput
                         autoCapitalize="none"
                         keyboardType="email-address"
                         onBlur={() => handleFieldBlur("email")}
                         onChangeText={(value) => setFieldValue("email", value)}
+                        autoComplete="email"
+                        autoCorrect={false}
+                        textContentType="username"
                         placeholder="Enter your email"
-                        placeholderTextColor={theme.colors.mutedText}
-                        selectionColor={theme.colors.accent}
+                        placeholderTextColor={tc(theme.colors.mutedText)}
+                        selectionColor={tc(theme.colors.accent)}
                         style={styles.input}
                         value={email}
                       />
@@ -383,15 +357,19 @@ export default function SignupScreen() {
                     <View
                       style={[styles.inputShell, errors.password && styles.inputShellError]}
                     >
-                      <Ionicons color="#7F8EAD" name="lock-closed-outline" size={18} />
+                      <Ionicons color={tc("#7F8EAD")} name="lock-closed-outline" size={18} />
                       <TextInput
                         autoCapitalize="none"
                         onBlur={() => handleFieldBlur("password")}
                         onChangeText={(value) => setFieldValue("password", value)}
+                        autoComplete="new-password"
+                        autoCorrect={false}
+                        passwordRules="minlength: 6;"
+                        textContentType="newPassword"
                         placeholder="Create a password"
-                        placeholderTextColor={theme.colors.mutedText}
+                        placeholderTextColor={tc(theme.colors.mutedText)}
                         secureTextEntry={!showPassword}
-                        selectionColor={theme.colors.accent}
+                        selectionColor={tc(theme.colors.accent)}
                         style={styles.input}
                         value={password}
                       />
@@ -400,7 +378,7 @@ export default function SignupScreen() {
                         onPress={() => setShowPassword((current) => !current)}
                       >
                         <Ionicons
-                          color="#B8C2D9"
+                          color={tc("#B8C2D9")}
                           name={showPassword ? "eye-off-outline" : "eye-outline"}
                           size={18}
                         />
@@ -418,7 +396,7 @@ export default function SignupScreen() {
                       ]}
                     >
                       <Ionicons
-                        color="#7F8EAD"
+                        color={tc("#7F8EAD")}
                         name="shield-checkmark-outline"
                         size={18}
                       />
@@ -429,9 +407,12 @@ export default function SignupScreen() {
                           setFieldValue("confirmPassword", value)
                         }
                         placeholder="Confirm your password"
-                        placeholderTextColor={theme.colors.mutedText}
+                        autoComplete="new-password"
+                        autoCorrect={false}
+                        textContentType="newPassword"
+                        placeholderTextColor={tc(theme.colors.mutedText)}
                         secureTextEntry={!showPassword}
-                        selectionColor={theme.colors.accent}
+                        selectionColor={tc(theme.colors.accent)}
                         style={styles.input}
                         value={confirmPassword}
                       />
@@ -455,7 +436,7 @@ export default function SignupScreen() {
                   <Button
                     label={isSubmitting ? "Creating account..." : "Create account"}
                     onPress={handleSubmit}
-                    disabled={!canSubmit || isSubmitting}
+                    disabled={isSubmitting}
                   />
                 </View>
               </View>
@@ -474,7 +455,7 @@ export default function SignupScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

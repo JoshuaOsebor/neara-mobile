@@ -1,7 +1,11 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AdminNav } from "@/components/admin/admin-nav";
@@ -10,6 +14,7 @@ import { ScreenCard } from "@/components/ui/screen-card";
 import { theme } from "@/constants/theme";
 import { fetchAdminUsers, type AdminUserRecord } from "@/services/admin-api";
 import { useMobileSession } from "@/services/mobile-session";
+import { createThemedStyles } from "@/constants/color-mode";
 
 function isUserStoreOwner(user: AdminUserRecord) {
   return (
@@ -79,7 +84,7 @@ export default function AdminUsersScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <ScrollView
         bounces={false}
         contentContainerStyle={styles.scrollContent}
@@ -176,7 +181,7 @@ export default function AdminUsersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: { flex: 1, backgroundColor: "transparent" },
   scrollContent: { paddingBottom: 44, paddingTop: 6 },
   pageShell: { paddingHorizontal: theme.spacing.screenHorizontal },

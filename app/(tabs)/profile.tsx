@@ -3,7 +3,6 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -26,6 +25,7 @@ import {
   isStoreSetupComplete,
   resolveMyStoreHref,
 } from "@/services/store-navigation";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export default function ProfileTab() {
   const router = useRouter();
@@ -68,7 +68,7 @@ export default function ProfileTab() {
   if (!session.isAuthenticated) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Opening login...</Text>
         </View>
@@ -78,7 +78,7 @@ export default function ProfileTab() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <ScrollView
         bounces={false}
         contentContainerStyle={styles.scrollContent}
@@ -200,7 +200,7 @@ export default function ProfileTab() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

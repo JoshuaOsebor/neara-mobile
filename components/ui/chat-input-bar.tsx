@@ -1,7 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import {
+  Pressable,
+  TextInput,
+  View,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 export function ChatInputBar({
   disabled,
@@ -30,7 +35,7 @@ export function ChatInputBar({
           multiline
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={theme.colors.mutedText}
+          placeholderTextColor={tc(theme.colors.mutedText)}
           style={styles.input}
           value={value}
         />
@@ -45,11 +50,9 @@ export function ChatInputBar({
           ]}
         >
           <Ionicons
-            color={
-              sendDisabled
+            color={tc(sendDisabled
                 ? theme.colors.mutedText
-                : theme.colors.primaryTextOnAccent
-            }
+                : theme.colors.primaryTextOnAccent)}
             name={isSending ? "time-outline" : "send"}
             size={18}
           />
@@ -59,7 +62,7 @@ export function ChatInputBar({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     backgroundColor: "transparent",
     paddingBottom: theme.spacing.screenBottom,

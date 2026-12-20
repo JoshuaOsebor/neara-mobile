@@ -1,8 +1,13 @@
 import { useEffect } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  Text,
+  View,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
 import { clearFlashFeedback, useFlashFeedback } from "@/services/flash-feedback";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export function FlashFeedback() {
   const feedback = useFlashFeedback();
@@ -32,7 +37,7 @@ export function FlashFeedback() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   wrap: {
     position: "absolute",
     top: 64,

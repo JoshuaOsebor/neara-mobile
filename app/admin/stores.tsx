@@ -4,7 +4,6 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -20,6 +19,7 @@ import {
   type AdminStoreListItem,
 } from "@/services/admin-api";
 import { useMobileSession } from "@/services/mobile-session";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 export default function AdminStoresScreen() {
   const router = useRouter();
@@ -75,7 +75,7 @@ export default function AdminStoresScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <ScrollView
         bounces={false}
         contentContainerStyle={styles.scrollContent}
@@ -149,7 +149,7 @@ export default function AdminStoresScreen() {
                       {store.is_suspended ? "Suspended" : "Active"}
                     </Text>
                     <Ionicons
-                      color="#9DB8F1"
+                      color={tc("#9DB8F1")}
                       name="chevron-forward"
                       size={16}
                     />
@@ -164,7 +164,7 @@ export default function AdminStoresScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: { flex: 1, backgroundColor: "transparent" },
   scrollContent: { paddingBottom: 44, paddingTop: 6 },
   pageShell: { paddingHorizontal: theme.spacing.screenHorizontal },

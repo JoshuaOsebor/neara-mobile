@@ -1,11 +1,13 @@
 import { Stack } from "expo-router";
 
 import { DrawerProvider } from "@/components/navigation/drawer-provider";
+import { screenBackgroundLayout } from "@/components/ui/app-background";
 
 export default function TabLayout() {
   return (
     <DrawerProvider>
       <Stack
+        screenLayout={screenBackgroundLayout}
         screenOptions={{
           headerShown: false,
           contentStyle: {

@@ -24,6 +24,7 @@ import {
   type UserCoordinates,
 } from "@/services/location";
 import type { StoreListItem } from "@/services/store-data";
+import { createThemedStyles, tc, useColorScheme } from "@/constants/color-mode";
 
 function buildRegion(coordinates: UserCoordinates): Region {
   const latitudeDelta = 0.008;
@@ -339,6 +340,7 @@ export function NearaMapView({
   style?: ViewStyle;
 }) {
   const mapRef = useRef<RNMapView | null>(null);
+  const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const isSmallScreen = windowWidth < 380;
@@ -848,6 +850,7 @@ export function NearaMapView({
         onMapReady={() => setIsMapReady(true)}
         loadingEnabled
         mapType="standard"
+        userInterfaceStyle={colorScheme}
         scrollEnabled={!disableGestures}
         zoomEnabled={!disableGestures}
         rotateEnabled={!disableGestures}
@@ -974,7 +977,7 @@ export function NearaMapView({
             <Text style={styles.statusDescription}>{status.description}</Text>
             {isLoading ? (
               <View style={styles.loadingRow}>
-                <ActivityIndicator color={theme.colors.accent} size="small" />
+                <ActivityIndicator color={tc(theme.colors.accent)} size="small" />
                 <Text style={styles.loadingText}>Updating map...</Text>
               </View>
             ) : status.actionLabel ? (
@@ -996,7 +999,7 @@ export function NearaMapView({
 
 export { NearaMapView as MapView };
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     backgroundColor: theme.colors.background,
     height: "100%",

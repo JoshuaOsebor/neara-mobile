@@ -4,7 +4,6 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -20,6 +19,7 @@ import {
   type AdminOverviewStats,
 } from "@/services/admin-api";
 import { useMobileSession } from "@/services/mobile-session";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 const EMPTY_STATS: AdminOverviewStats = {
   total_admins: 0,
@@ -42,7 +42,7 @@ function StatCard({
   return (
     <View style={styles.statCard}>
       <View style={styles.statIconWrap}>
-        <Ionicons color="#DCE8FF" name={icon} size={18} />
+        <Ionicons color={tc("#DCE8FF")} name={icon} size={18} />
       </View>
       <Text style={styles.statValue}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
@@ -71,7 +71,7 @@ function QuickLink({
         <Text style={styles.linkTitle}>{label}</Text>
         <Text style={styles.linkDescription}>{description}</Text>
       </View>
-      <Ionicons color="#AFC7FF" name="arrow-forward" size={18} />
+      <Ionicons color={tc("#AFC7FF")} name="arrow-forward" size={18} />
     </TouchableOpacity>
   );
 }
@@ -125,7 +125,7 @@ export default function AdminOverviewScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <ScrollView
         bounces={false}
         contentContainerStyle={styles.scrollContent}
@@ -214,7 +214,7 @@ export default function AdminOverviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

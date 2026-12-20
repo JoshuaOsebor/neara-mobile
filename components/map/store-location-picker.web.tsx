@@ -1,8 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { forwardRef, useImperativeHandle } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import {
+  Text,
+  View,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 export type StoreCoordinates = {
   latitude: number;
@@ -30,7 +34,7 @@ export const StoreLocationPicker = forwardRef<
     <View style={styles.container}>
       <View style={styles.overlay}>
         <View style={styles.titleRow}>
-          <Ionicons color="#4A88FF" name="map-outline" size={18} />
+          <Ionicons color={tc("#4A88FF")} name="map-outline" size={18} />
           <Text style={styles.overlayTitle}>Map editing is mobile-only</Text>
         </View>
         <Text style={styles.overlayText}>
@@ -59,7 +63,7 @@ export const StoreLocationPicker = forwardRef<
   );
 });
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     backgroundColor: "rgba(10,15,31,0.96)",
     borderColor: "rgba(255,255,255,0.10)",

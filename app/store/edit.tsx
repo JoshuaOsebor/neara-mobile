@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -33,6 +32,7 @@ import {
 import { updateStoreWithBackend } from "@/services/store-api";
 import { loadStoreRecord } from "@/services/store-data";
 import { hasCompletedStoreSetup } from "@/services/store-navigation";
+import { createThemedStyles } from "@/constants/color-mode";
 
 const HEADER_IMAGE_LIMIT = 3;
 const DELIVERY_OPTIONS = [
@@ -420,7 +420,7 @@ export default function StoreEditScreen() {
   if (!canEdit) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Opening your store tools...</Text>
         </View>
@@ -430,7 +430,7 @@ export default function StoreEditScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
@@ -670,7 +670,7 @@ export default function StoreEditScreen() {
 
 const BORDER = "rgba(255,255,255,0.10)";
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

@@ -9,7 +9,6 @@ import {
   AppState,
   type AppStateStatus,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -36,6 +35,7 @@ import {
   NEARA_PRO_PRICE_LABEL,
   NEARA_PRO_TRUST_TEXT,
 } from "@/services/role-access";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 const UPGRADE_BENEFITS = [
   "Chat with stores instantly",
@@ -440,7 +440,7 @@ export default function UpgradeScreen() {
   if (!hydrated) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingScreen}>
           <View style={styles.loadingPill}>
             <Text style={styles.loadingText}>Loading Pro...</Text>
@@ -452,7 +452,7 @@ export default function UpgradeScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -514,7 +514,7 @@ export default function UpgradeScreen() {
             ) : null}
 
             <LinearGradient
-              colors={["rgba(74,136,255,0.12)", "rgba(17,24,39,0.92)"]}
+              colors={tc(["rgba(74,136,255,0.12)", "rgba(17,24,39,0.92)"], "background")}
               style={styles.pricingCard}
             >
               <View style={styles.pricingHeader}>
@@ -781,7 +781,7 @@ export default function UpgradeScreen() {
 
 const BORDER = "rgba(255,255,255,0.10)";
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",
@@ -1024,4 +1024,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
   },
+}, {
+  keepColor: ["accentCtaText"],
 });

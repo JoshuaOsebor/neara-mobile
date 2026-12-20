@@ -24,11 +24,19 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
+import { NearaLogo } from "@/components/ui/neara-logo";
 import { PremiumBadge } from "@/components/ui/premium-badge";
 import { StoreOwnerBadge } from "@/components/ui/store-owner-badge";
 import { theme } from "@/constants/theme";
 import { useMobileSession } from "@/services/mobile-session";
 import { resolveMyStoreHref } from "@/services/store-navigation";
+import {
+  createThemedStyles,
+  setColorModePreference,
+  tc,
+  useColorModePreference,
+  type ColorModePreference,
+} from "@/constants/color-mode";
 
 type DrawerContextValue = {
   closeDrawer: () => void;
@@ -38,6 +46,20 @@ type DrawerContextValue = {
 };
 
 const DrawerContext = createContext<DrawerContextValue | null>(null);
+
+// Changing light/dark remounts the app's screens (see app/_layout.tsx). Keep the
+// drawer open across that remount so the switch feels instant.
+let keepDrawerOpenAfterRemount = false;
+
+const APPEARANCE_OPTIONS: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: ColorModePreference;
+}[] = [
+  { icon: "phone-portrait-outline", label: "Auto", value: "system" },
+  { icon: "sunny-outline", label: "Light", value: "light" },
+  { icon: "moon-outline", label: "Dark", value: "dark" },
+];
 
 type DrawerItem = {
   href: string;
@@ -59,10 +81,33 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const session = useMobileSession();
   const isAuthenticated = session.isAuthenticated && Boolean(session.authToken);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isDrawerMounted, setIsDrawerMounted] = useState(false);
+  const colorModePreference = useColorModePreference();
+  const [isDrawerOpen, setIsDrawerOpen] = useState(
+    () => keepDrawerOpenAfterRemount,
+  );
+  const [isDrawerMounted, setIsDrawerMounted] = useState(
+    () => keepDrawerOpenAfterRemount,
+  );
   const [previousPathname, setPreviousPathname] = useState(pathname);
-  const drawerTranslateX = useState(new Animated.Value(-360))[0];
+  const drawerTranslateX = useState(
+    () => new Animated.Value(keepDrawerOpenAfterRemount ? 0 : -360),
+  )[0];
+
+  useEffect(() => {
+    keepDrawerOpenAfterRemount = false;
+  }, []);
+
+  const handleSelectAppearance = useCallback(
+    (next: ColorModePreference) => {
+      if (next === colorModePreference) {
+        return;
+      }
+
+      keepDrawerOpenAfterRemount = isDrawerOpen;
+      setColorModePreference(next);
+    },
+    [colorModePreference, isDrawerOpen],
+  );
 
   const closeDrawer = useCallback(() => {
     if (!isDrawerOpen) {
@@ -228,13 +273,14 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
                 ]}
               >
                 <LinearGradient
-                  colors={theme.gradients.screen}
+                  colors={tc(theme.gradients.screen, "background")}
                   pointerEvents="none"
                   style={styles.drawerBackground}
                 />
                 <View pointerEvents="none" style={styles.drawerGlow} />
                 <View style={styles.drawerHeader}>
                   <View style={styles.brandPill}>
+                    <NearaLogo size={18} />
                     <Text style={styles.brandPillText}>Neara</Text>
                   </View>
                 </View>
@@ -275,7 +321,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
                       >
                         <View style={styles.navIconWrap}>
                           <Ionicons
-                            color={active ? "#F5F7FB" : "#E8EEF8"}
+                            color={tc(active ? "#F5F7FB" : "#E8EEF8")}
                             name={item.icon}
                             size={18}
                           />
@@ -289,13 +335,67 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
                           {item.label}
                         </Text>
                         <Ionicons
-                          color={active ? "#B8C2D9" : "#7F8EAD"}
+                          color={tc(active ? "#B8C2D9" : "#7F8EAD")}
                           name="chevron-forward"
                           size={16}
                         />
                       </TouchableOpacity>
                     );
                   })}
+                </View>
+
+                <View style={styles.appearanceRow}>
+                  <View style={styles.appearanceHeader}>
+                    <View style={styles.navIconWrap}>
+                      <Ionicons
+                        color={tc("#E8EEF8")}
+                        name="contrast-outline"
+                        size={18}
+                      />
+                    </View>
+                    <Text numberOfLines={1} style={styles.navLabel}>
+                      Appearance
+                    </Text>
+                  </View>
+                  <View
+                    accessibilityRole="radiogroup"
+                    style={styles.appearanceSegment}
+                  >
+                    {APPEARANCE_OPTIONS.map((option) => {
+                      const selected = colorModePreference === option.value;
+
+                      return (
+                        <TouchableOpacity
+                          key={option.value}
+                          accessibilityLabel={`${option.label} appearance`}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
+                          activeOpacity={0.75}
+                          hitSlop={4}
+                          onPress={() => handleSelectAppearance(option.value)}
+                          style={[
+                            styles.appearanceOption,
+                            selected && styles.appearanceOptionSelected,
+                          ]}
+                        >
+                          <Ionicons
+                            color={selected ? "#FFFFFF" : tc("#B8C2D9")}
+                            name={option.icon}
+                            size={14}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.appearanceOptionText,
+                              selected && styles.appearanceOptionTextSelected,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
 
                 {!session.isStoreOwner ? (
@@ -310,14 +410,14 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
                     >
                       <View style={styles.navIconWrap}>
                         <Ionicons
-                          color="#D9E4FF"
+                          color={tc("#D9E4FF")}
                           name="swap-horizontal-outline"
                           size={18}
                         />
                       </View>
                       <Text style={styles.navLabel}>Switch to Store Mode</Text>
                       <Ionicons
-                        color="#7F8EAD"
+                        color={tc("#7F8EAD")}
                         name="chevron-forward"
                         size={16}
                       />
@@ -343,7 +443,7 @@ export function useDrawer() {
   return context;
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   modalRoot: {
     flex: 1,
     justifyContent: "flex-start",
@@ -390,6 +490,9 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.borderSoft,
   },
   brandPill: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
     borderRadius: 999,
     borderColor: "rgba(74,136,255,0.22)",
     borderWidth: 1,
@@ -481,6 +584,49 @@ const styles = StyleSheet.create({
   navLabelActive: {
     color: "#F5F7FB",
   },
+  appearanceRow: {
+    backgroundColor: "rgba(17,24,39,0.72)",
+    borderColor: theme.colors.borderSoft,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 10,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
+  appearanceHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+  },
+  appearanceSegment: {
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderColor: theme.colors.borderSoft,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: "row",
+    padding: 3,
+  },
+  appearanceOption: {
+    alignItems: "center",
+    borderRadius: 999,
+    flex: 1,
+    flexDirection: "row",
+    gap: 5,
+    justifyContent: "center",
+    paddingVertical: 8,
+  },
+  appearanceOptionSelected: {
+    backgroundColor: theme.colors.accent,
+  },
+  appearanceOptionText: {
+    color: theme.colors.mutedText,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  appearanceOptionTextSelected: {
+    color: "#FFFFFF",
+  },
   bottomActionWrap: {
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSoft,
@@ -498,4 +644,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
   },
+}, {
+  keepColor: ["appearanceOptionTextSelected"],
 });

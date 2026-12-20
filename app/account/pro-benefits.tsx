@@ -2,7 +2,6 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -12,6 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { theme } from "@/constants/theme";
 import { useMobileSession } from "@/services/mobile-session";
+import { createThemedStyles } from "@/constants/color-mode";
 
 function BenefitRow({ title }: { title: string }) {
   return (
@@ -42,7 +42,7 @@ export default function ProBenefitsScreen() {
 
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -117,7 +117,7 @@ export default function ProBenefitsScreen() {
 
 const BORDER = "rgba(255,255,255,0.10)";
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,

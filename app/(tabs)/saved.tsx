@@ -3,7 +3,6 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import {
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   useWindowDimensions,
@@ -22,6 +21,7 @@ import {
   unsaveStore,
   useSavedStores,
 } from "@/services/saved-stores";
+import { createThemedStyles } from "@/constants/color-mode";
 
 type Notice = {
   text: string;
@@ -100,7 +100,7 @@ export default function SavedTab() {
   if (!isAuthenticated) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.redirectWrap}>
           <Text style={styles.redirectText}>Opening login...</Text>
         </View>
@@ -113,7 +113,7 @@ export default function SavedTab() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -262,7 +262,7 @@ export default function SavedTab() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

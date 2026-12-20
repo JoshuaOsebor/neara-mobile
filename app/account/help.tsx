@@ -6,7 +6,6 @@ import {
   Alert,
   Linking,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -16,6 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { ScreenCard } from "@/components/ui/screen-card";
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 const HELP_CENTER_PORT = "5500";
 const HELP_CENTER_PATH = "/neara-help-center/index.html";
@@ -94,7 +94,7 @@ export default function HelpScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -118,7 +118,7 @@ export default function HelpScreen() {
                     <View key={item.text} style={styles.quickHelpItem}>
                       <View style={styles.quickHelpItemLeft}>
                         <Ionicons
-                          color="#4A88FF"
+                          color={tc("#4A88FF")}
                           name={item.icon}
                           size={18}
                           style={styles.quickHelpItemIcon}
@@ -136,7 +136,7 @@ export default function HelpScreen() {
                   onPress={openHelpCenter}
                   style={[styles.supportButton, styles.helpCenterButton]}
                 >
-                  <Ionicons color="#0A0F1F" name="open-outline" size={16} />
+                  <Ionicons color={tc("#0A0F1F")} name="open-outline" size={16} />
                   <Text style={styles.helpCenterButtonText}>
                     Open Help Center
                   </Text>
@@ -165,7 +165,7 @@ export default function HelpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",
@@ -286,4 +286,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
   },
+}, {
+  keepColor: ["helpCenterButtonText"],
 });

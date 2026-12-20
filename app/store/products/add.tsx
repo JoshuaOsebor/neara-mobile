@@ -16,7 +16,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -39,6 +38,7 @@ import {
   loadStoreDetailRecord,
   type StoreProductRecord,
 } from "@/services/store-data";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type SaveMode = "edit-next" | "start-new" | "update";
 
@@ -232,7 +232,7 @@ function VariantRows({
                   onChange(variant.id, "variantName", value)
                 }
                 placeholder="Variant name"
-                placeholderTextColor={theme.colors.mutedText}
+                placeholderTextColor={tc(theme.colors.mutedText)}
                 style={styles.input}
                 value={variant.variantName}
               />
@@ -243,7 +243,7 @@ function VariantRows({
                   keyboardType="decimal-pad"
                   onChangeText={(value) => onChange(variant.id, "price", value)}
                   placeholder="Price"
-                  placeholderTextColor={theme.colors.mutedText}
+                  placeholderTextColor={tc(theme.colors.mutedText)}
                   style={[styles.input, styles.variantHalf]}
                   value={variant.price}
                 />
@@ -255,7 +255,7 @@ function VariantRows({
                     onChange(variant.id, "quantity", value)
                   }
                   placeholder="Quantity"
-                  placeholderTextColor={theme.colors.mutedText}
+                  placeholderTextColor={tc(theme.colors.mutedText)}
                   style={[styles.input, styles.variantHalf]}
                   value={variant.quantity}
                 />
@@ -903,7 +903,7 @@ export default function AddStoreProductScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -1061,7 +1061,7 @@ export default function AddStoreProductScreen() {
                     editable={!isSubmitting && !isLoadingProduct}
                     onChangeText={setProductName}
                     placeholder="Golden Morn Cereal"
-                    placeholderTextColor={theme.colors.mutedText}
+                    placeholderTextColor={tc(theme.colors.mutedText)}
                     style={styles.input}
                     value={productName}
                   />
@@ -1076,7 +1076,7 @@ export default function AddStoreProductScreen() {
                       keyboardType="decimal-pad"
                       onChangeText={setPrice}
                       placeholder="2500"
-                      placeholderTextColor={theme.colors.mutedText}
+                      placeholderTextColor={tc(theme.colors.mutedText)}
                       style={styles.priceInput}
                       value={price}
                     />
@@ -1128,7 +1128,7 @@ export default function AddStoreProductScreen() {
                         editable={!isSubmitting && !isLoadingProduct}
                         onChangeText={setCustomMainCategory}
                         placeholder="Enter a custom main category"
-                        placeholderTextColor={theme.colors.mutedText}
+                        placeholderTextColor={tc(theme.colors.mutedText)}
                         style={styles.input}
                         value={customMainCategory}
                       />
@@ -1176,7 +1176,7 @@ export default function AddStoreProductScreen() {
                     editable={!isSubmitting && !isLoadingProduct}
                     onChangeText={setCustomTags}
                     placeholder="Add custom tags, separated by commas"
-                    placeholderTextColor={theme.colors.mutedText}
+                    placeholderTextColor={tc(theme.colors.mutedText)}
                     style={styles.input}
                     value={customTags}
                   />
@@ -1189,7 +1189,7 @@ export default function AddStoreProductScreen() {
                     multiline
                     onChangeText={setDescription}
                     placeholder="Short description customers will see on your store page"
-                    placeholderTextColor={theme.colors.mutedText}
+                    placeholderTextColor={tc(theme.colors.mutedText)}
                     style={styles.textArea}
                     textAlignVertical="top"
                     value={description}
@@ -1375,7 +1375,7 @@ export default function AddStoreProductScreen() {
 
 const BORDER = theme.colors.borderStrong;
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",
@@ -1900,4 +1900,6 @@ const styles = StyleSheet.create({
   buttonDisabled: {
     opacity: 0.5,
   },
+}, {
+  keepColor: ["primaryImageButtonText","primarySubmitButtonText"],
 });

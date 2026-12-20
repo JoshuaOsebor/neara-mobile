@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type RequestTone = "green" | "amber" | "blue";
 
@@ -128,7 +129,7 @@ function RequestChoiceCard({
             },
           ]}
         >
-          <Ionicons color={theme.colors.text} name={icon} size={20} />
+          <Ionicons color={tc(theme.colors.text)} name={icon} size={20} />
         </View>
 
         <View style={styles.choiceContent}>
@@ -151,7 +152,7 @@ function RequestChoiceCard({
         </View>
 
         <View style={styles.choiceArrowButton}>
-          <Ionicons color="rgba(248,250,252,0.74)" name="arrow-forward" size={18} />
+          <Ionicons color={tc("rgba(248,250,252,0.74)")} name="arrow-forward" size={18} />
         </View>
       </View>
     </Pressable>
@@ -252,7 +253,7 @@ export default function ChatRequestScreen() {
               <View style={styles.choiceRow}>
                 <View style={styles.customMessageIconWrap}>
                   <Ionicons
-                    color={theme.colors.text}
+                    color={tc(theme.colors.text)}
                     name="create-outline"
                     size={20}
                   />
@@ -268,7 +269,7 @@ export default function ChatRequestScreen() {
 
                 <View style={styles.choiceArrowButton}>
                   <Ionicons
-                    color="rgba(248,250,252,0.74)"
+                    color={tc("rgba(248,250,252,0.74)")}
                     name="arrow-forward"
                     size={18}
                   />
@@ -282,7 +283,7 @@ export default function ChatRequestScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: theme.colors.background,

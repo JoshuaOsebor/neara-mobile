@@ -3,13 +3,13 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 
 import { theme } from "@/constants/theme";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 function useShimmerAnimation() {
   const shimmer = useRef(new Animated.Value(0)).current;
@@ -60,7 +60,7 @@ export function LoadingCard({
 
   return (
     <View style={styles.statusCard}>
-      <ActivityIndicator color={theme.colors.accent} size="small" />
+      <ActivityIndicator color={tc(theme.colors.accent)} size="small" />
       <Text style={styles.statusTitle}>{message}</Text>
       {detail || fallbackDetail ? (
         <Text style={styles.statusBody}>{detail || fallbackDetail}</Text>
@@ -113,7 +113,7 @@ export function SkeletonCard({ height = 92 }: { height?: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   statusCard: {
     borderRadius: 18,
     borderWidth: 1,

@@ -58,6 +58,7 @@ import {
   toSavedStorePayload,
 } from "@/services/store-data";
 import { toFriendlyNetworkError } from "@/services/api";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type StoreData = {
   id: string;
@@ -240,14 +241,14 @@ function InfoRow({
     return (
       <View style={styles.infoRow}>
         <View style={styles.infoIconWrap}>
-          <Ionicons color={theme.colors.text} name={icon} size={18} />
+          <Ionicons color={tc(theme.colors.text)} name={icon} size={18} />
         </View>
         <View style={styles.infoContent}>
           <Text style={styles.infoLabel}>{label}</Text>
           {children || (
             <TextInput
               style={styles.infoEditInput}
-              placeholderTextColor="#7F8EAD"
+              placeholderTextColor={tc("#7F8EAD")}
               placeholder="Enter value"
               value={value}
               onChangeText={onChangeText}
@@ -261,7 +262,7 @@ function InfoRow({
   const rowContent = (
     <>
       <View style={styles.infoIconWrap}>
-        <Ionicons color={theme.colors.text} name={icon} size={20} />
+        <Ionicons color={tc(theme.colors.text)} name={icon} size={20} />
       </View>
       <View style={styles.infoContent}>
         <Text style={styles.infoLabel}>{label}</Text>
@@ -426,7 +427,7 @@ function ProductCard({
                     >
                       <View style={styles.askButtonContent}>
                         <Ionicons
-                          color="#E2EBFF"
+                          color={tc("#E2EBFF")}
                           name="chatbubble-ellipses-outline"
                           size={15}
                         />
@@ -451,7 +452,7 @@ function ProductCard({
         >
           <View style={styles.askButtonContent}>
             <Ionicons
-              color="#E2EBFF"
+              color={tc("#E2EBFF")}
               name="chatbubble-ellipses-outline"
               size={16}
             />
@@ -1107,7 +1108,7 @@ export default function StoreScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       {isStoreLoading && !remoteStore ? (
         <ScrollView
@@ -1209,12 +1210,12 @@ export default function StoreScreen() {
               >
                 <View style={styles.heroOverlay} />
                 <LinearGradient
-                  colors={[
+                  colors={tc([
                     "rgba(10,15,31,0.24)",
                     "rgba(10,15,31,0.5)",
                     "rgba(10,15,31,0.82)",
                     "rgba(10,15,31,0.94)",
-                  ]}
+                  ], "background")}
                   locations={[0, 0.28, 0.72, 1]}
                   pointerEvents="none"
                   style={styles.heroGradientOverlay}
@@ -1367,13 +1368,11 @@ export default function StoreScreen() {
                       >
                         <View style={styles.gridActionContent}>
                           <Ionicons
-                            color={
-                              isOwnerViewingStore
+                            color={tc(isOwnerViewingStore
                                 ? "#F7FAFF"
                                 : saved
                                   ? "#D9E4FF"
-                                  : theme.colors.text
-                            }
+                                  : theme.colors.text)}
                             name={
                               isOwnerViewingStore
                                 ? "eye-outline"
@@ -1423,7 +1422,7 @@ export default function StoreScreen() {
                       >
                         <View style={styles.gridActionContent}>
                           <Ionicons
-                            color={theme.colors.text}
+                            color={tc(theme.colors.text)}
                             name="chatbubble-outline"
                             size={17}
                           />
@@ -1816,7 +1815,7 @@ export default function StoreScreen() {
 
 const BORDER = "rgba(255,255,255,0.08)";
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",
@@ -2680,4 +2679,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "800",
   },
+}, {
+  keepColor: ["addProductButtonText","stickyCtaButtonText"],
 });

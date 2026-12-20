@@ -1,14 +1,24 @@
-import { DarkTheme, ThemeProvider } from "expo-router";
+import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { Asset } from "expo-asset";
 import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StyleSheet, View } from "react-native";
+
+import {
+  hydrateColorModePreference,
+  toLightColor,
+  useColorScheme,
+} from "@/constants/color-mode";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { FlashFeedback } from "@/components/flash-feedback";
 import { LaunchLoadingScreen } from "@/components/launch-loading-screen";
-import { AppBackground } from "@/components/ui/app-background";
+import {
+  AppBackground,
+  screenBackgroundLayout,
+} from "@/components/ui/app-background";
 import { theme } from "@/constants/theme";
 import { refreshMobileSessionFromBackend } from "@/services/auth-api";
 import {
@@ -44,7 +54,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {
   // Ignore repeated calls during fast refresh.
 });
 
-const appTheme = {
+const darkNavigationTheme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
@@ -57,11 +67,27 @@ const appTheme = {
   },
 };
 
+const lightNavigationTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    background: toLightColor(theme.colors.background, "background"),
+    card: toLightColor(theme.colors.surface, "background"),
+    border: toLightColor(theme.colors.border, "background"),
+    primary: theme.colors.accent,
+    text: toLightColor(theme.colors.text),
+    notification: theme.colors.accent,
+  },
+};
+
 export default function RootLayout() {
   const pathname = usePathname();
   const router = useRouter();
   const segments = useSegments();
   const session = useMobileSession();
+  const colorScheme = useColorScheme();
+  const appTheme =
+    colorScheme === "light" ? lightNavigationTheme : darkNavigationTheme;
   const isSessionHydrated = useMobileSessionHydrated();
   const [isAuthBootstrapComplete, setIsAuthBootstrapComplete] = useState(false);
   const [hasHiddenNativeSplash, setHasHiddenNativeSplash] = useState(false);
@@ -109,6 +135,7 @@ export default function RootLayout() {
       await Promise.all([
         Asset.fromModule(SPLASH_LOGO_ASSET).downloadAsync(),
         hydrateMobileSession(),
+        hydrateColorModePreference(),
       ]);
       const refreshPromise = refreshMobileSessionFromBackend();
       void loadPublicStoreCatalog();
@@ -273,7 +300,7 @@ export default function RootLayout() {
     return (
       <SafeAreaProvider>
         <ThemeProvider value={appTheme}>
-          <StatusBar style="light" />
+          <StatusBar style="auto" />
           <AppBackground />
           <LaunchLoadingScreen
             isExiting={isLaunchReady}
@@ -288,23 +315,33 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider value={appTheme}>
-        <StatusBar style="light" />
-        <AppBackground />
-        <FlashFeedback />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: {
-              backgroundColor: "transparent",
-            },
-            animation: "slide_from_right",
-            animationDuration: 260,
-          }}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(tabs)" />
-        </Stack>
+        <StatusBar style="auto" />
+        {/* Remount on light/dark change so every screen re-reads its styles. */}
+        <View key={colorScheme} style={layoutStyles.fill}>
+          <AppBackground />
+          <FlashFeedback />
+          <Stack
+        screenLayout={screenBackgroundLayout}
+            screenOptions={{
+              headerShown: false,
+              contentStyle: {
+                backgroundColor: "transparent",
+              },
+              animation: "slide_from_right",
+              animationDuration: 260,
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(tabs)" />
+          </Stack>
+        </View>
       </ThemeProvider>
     </SafeAreaProvider>
   );
 }
+
+const layoutStyles = StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
+});

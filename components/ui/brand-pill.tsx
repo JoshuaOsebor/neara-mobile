@@ -1,6 +1,11 @@
-import { StyleSheet, Text, View, type ViewStyle } from "react-native";
+import {
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export function BrandPill({
   label,
@@ -18,7 +23,7 @@ export function BrandPill({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   pill: {
     alignSelf: "flex-start",
     backgroundColor: "rgba(74,136,255,0.12)",

@@ -1,6 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -11,6 +10,7 @@ import {
 } from "react-native";
 
 import { theme } from "@/constants/theme";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type FormFieldProps = {
   label: string;
@@ -46,15 +46,15 @@ export function FormField({
       <View style={styles.labelRow}>
         <Text style={styles.label}>{label}</Text>
         {rightIcon ? (
-          <Ionicons name={rightIcon} size={14} color={theme.colors.mutedText} />
+          <Ionicons name={rightIcon} size={14} color={tc(theme.colors.mutedText)} />
         ) : null}
       </View>
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={placeholderTextColor || theme.colors.mutedText}
-        selectionColor={theme.colors.accent}
+        placeholderTextColor={tc(placeholderTextColor || theme.colors.mutedText)}
+        selectionColor={tc(theme.colors.accent)}
         multiline={multiline}
         textAlignVertical={multiline ? "top" : "center"}
         style={[styles.input, multiline && styles.multilineInput, inputStyle]}
@@ -69,7 +69,7 @@ export function FormField({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   field: {
     gap: theme.form.labelGap,
   },

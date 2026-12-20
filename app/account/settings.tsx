@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   TextInput,
@@ -28,6 +27,7 @@ import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type EditingField = "email" | "name" | "phone" | null;
 
@@ -90,7 +90,7 @@ export default function SettingsScreen() {
   if (!session.isAuthenticated) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Opening login...</Text>
         </View>
@@ -100,7 +100,7 @@ export default function SettingsScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
@@ -141,7 +141,7 @@ export default function SettingsScreen() {
                           {settingsName || "Add name"}
                         </Text>
                         <Ionicons
-                          color="#7F8EAD"
+                          color={tc("#7F8EAD")}
                           name="chevron-forward"
                           size={16}
                         />
@@ -152,8 +152,8 @@ export default function SettingsScreen() {
                         <TextInput
                           onChangeText={setSettingsName}
                           placeholder="Your name"
-                          placeholderTextColor="#7F8EAD"
-                          selectionColor={theme.colors.accent}
+                          placeholderTextColor={tc("#7F8EAD")}
+                          selectionColor={tc(theme.colors.accent)}
                           style={styles.textField}
                           value={settingsName}
                         />
@@ -175,7 +175,7 @@ export default function SettingsScreen() {
                           {settingsEmail || "Add email"}
                         </Text>
                         <Ionicons
-                          color="#7F8EAD"
+                          color={tc("#7F8EAD")}
                           name="chevron-forward"
                           size={16}
                         />
@@ -188,8 +188,8 @@ export default function SettingsScreen() {
                           keyboardType="email-address"
                           onChangeText={setSettingsEmail}
                           placeholder="you@example.com"
-                          placeholderTextColor="#7F8EAD"
-                          selectionColor={theme.colors.accent}
+                          placeholderTextColor={tc("#7F8EAD")}
+                          selectionColor={tc(theme.colors.accent)}
                           style={styles.textField}
                           value={settingsEmail}
                         />
@@ -214,7 +214,7 @@ export default function SettingsScreen() {
                         ) : (
                           <View style={styles.addPhoneRow}>
                             <Ionicons
-                              color="#4A88FF"
+                              color={tc("#4A88FF")}
                               name="add-circle-outline"
                               size={16}
                               style={styles.addIcon}
@@ -225,7 +225,7 @@ export default function SettingsScreen() {
                           </View>
                         )}
                         <Ionicons
-                          color="#7F8EAD"
+                          color={tc("#7F8EAD")}
                           name="chevron-forward"
                           size={16}
                         />
@@ -237,8 +237,8 @@ export default function SettingsScreen() {
                           keyboardType="phone-pad"
                           onChangeText={setSettingsPhone}
                           placeholder="0800 000 0000"
-                          placeholderTextColor="#7F8EAD"
-                          selectionColor={theme.colors.accent}
+                          placeholderTextColor={tc("#7F8EAD")}
+                          selectionColor={tc(theme.colors.accent)}
                           style={styles.textField}
                           value={settingsPhone}
                         />
@@ -255,12 +255,12 @@ export default function SettingsScreen() {
                         Location suggestions
                       </Text>
                       <Switch
-                        trackColor={{
+                        trackColor={tc({
                           false: "#374151",
                           true: "rgba(74,136,255,0.3)",
-                        }}
-                        thumbColor={locationSuggestions ? "#4A88FF" : "#9ca3af"}
-                        ios_backgroundColor="#374151"
+                        }, "background")}
+                        thumbColor={tc(locationSuggestions ? "#4A88FF" : "#9ca3af", "background")}
+                        ios_backgroundColor={tc("#374151", "background")}
                         onValueChange={setLocationSuggestions}
                         value={locationSuggestions}
                       />
@@ -269,12 +269,12 @@ export default function SettingsScreen() {
                     <View style={styles.preferenceRow}>
                       <Text style={styles.settingLabel}>Saved sync</Text>
                       <Switch
-                        trackColor={{
+                        trackColor={tc({
                           false: "#374151",
                           true: "rgba(74,136,255,0.3)",
-                        }}
-                        thumbColor={savedSync ? "#4A88FF" : "#9ca3af"}
-                        ios_backgroundColor="#374151"
+                        }, "background")}
+                        thumbColor={tc(savedSync ? "#4A88FF" : "#9ca3af", "background")}
+                        ios_backgroundColor={tc("#374151", "background")}
                         onValueChange={setSavedSync}
                         value={savedSync}
                       />
@@ -289,7 +289,7 @@ export default function SettingsScreen() {
                     style={styles.logoutRow}
                   >
                     <Ionicons
-                      color="#D9E1F0"
+                      color={tc("#D9E1F0")}
                       name="log-out-outline"
                       size={16}
                       style={styles.logoutIcon}
@@ -331,7 +331,7 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

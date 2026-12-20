@@ -53,6 +53,7 @@ import {
   loadStoreRecord,
   type StoreListItem,
 } from "@/services/store-data";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type HomePreviewResult = SearchResultRecord;
 
@@ -882,7 +883,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView edges={[]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <View style={styles.container}>
         <View style={styles.mapArea}>
@@ -1003,7 +1004,7 @@ export default function HomeScreen() {
                     onPress={() => setSelectedStoreId(null)}
                     style={styles.mapPreviewDismissButton}
                   >
-                    <Ionicons color="#B8C2D9" name="close" size={16} />
+                    <Ionicons color={tc("#B8C2D9")} name="close" size={16} />
                   </TouchableOpacity>
                 </View>
                 {selectedMapStore.address ? (
@@ -1030,7 +1031,7 @@ export default function HomeScreen() {
                       Open store
                     </Text>
                     <Ionicons
-                      color="#0A0F1F"
+                      color={tc("#0A0F1F")}
                       name="chevron-forward"
                       size={14}
                     />
@@ -1061,7 +1062,7 @@ export default function HomeScreen() {
                     responsiveStyles.searchOverlayCloseButton,
                   ]}
                 >
-                  <Ionicons color="#F5F7FB" name="close" size={22} />
+                  <Ionicons color={tc("#F5F7FB")} name="close" size={22} />
                 </TouchableOpacity>
               </View>
 
@@ -1309,7 +1310,7 @@ export default function HomeScreen() {
                   ]}
                 >
                   <View style={styles.locationIconWrap}>
-                    <Ionicons color="#BFD0FF" name="locate-outline" size={18} />
+                    <Ionicons color={tc("#BFD0FF")} name="locate-outline" size={18} />
                   </View>
                   <Text style={styles.locationButtonText}>
                     {permissionStatus === "denied"
@@ -1608,7 +1609,7 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",
@@ -2143,4 +2144,6 @@ const styles = StyleSheet.create({
   bottomSpacing: {
     height: 24,
   },
+}, {
+  keepColor: ["mapPreviewOpenText"],
 });

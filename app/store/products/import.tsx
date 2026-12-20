@@ -18,12 +18,12 @@ import {
   Platform,
   ScrollView,
   Share,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { createThemedStyles } from "@/constants/color-mode";
 
 type Notice = {
   message: string;
@@ -219,7 +219,7 @@ export default function ImportProductsScreen() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.keyboardAvoidingView}
@@ -401,7 +401,7 @@ export default function ImportProductsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     backgroundColor: "transparent",
     flex: 1,
@@ -640,4 +640,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "800",
   },
+}, {
+  keepColor: ["primaryButtonText","importButtonText"],
 });

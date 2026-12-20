@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button } from "@/components/ui/button";
+import { NearaLogo } from "@/components/ui/neara-logo";
 import { theme } from "@/constants/theme";
 import {
   buildSessionPatchFromAuthUser,
@@ -28,6 +29,7 @@ import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 type Notice = {
   type: "error" | "success";
@@ -54,13 +56,9 @@ function getLoginFieldError(field: "email" | "password", value: string) {
     return isValidEmail(trimmedValue) ? undefined : "Enter a valid email.";
   }
 
-  if (!value.trim()) {
-    return "Password is required.";
-  }
-
-  return value.length >= 6
-    ? undefined
-    : "Password must be at least 6 characters.";
+  // At login only require a password; the server decides whether it is right
+  // (length rules belong to sign-up / password change).
+  return value ? undefined : "Password is required.";
 }
 
 export function AuthScreen({
@@ -101,14 +99,6 @@ export function AuthScreen({
   const hydrated = true;
   const hasSession = session.isAuthenticated;
 
-  const trimmedEmail = email.trim();
-  const trimmedPassword = password.trim();
-  const canSubmit =
-    trimmedEmail.length > 0 &&
-    trimmedPassword.length >= 6 &&
-    !errors.email &&
-    !errors.password &&
-    !isSubmitting;
 
   useEffect(() => {
     if (!hydrated || !hasSession) {
@@ -141,16 +131,15 @@ export function AuthScreen({
       setPassword(value);
     }
 
+    // While typing, only clear an existing error (validation runs on blur and
+    // on submit), so autofill or a quick edit never leaves the form "stuck".
     setErrors((current) => {
-      const next = { ...current };
-      const fieldError = getLoginFieldError(field, value);
-
-      if (fieldError) {
-        next[field] = fieldError;
-      } else {
-        delete next[field];
+      if (!current[field] || getLoginFieldError(field, value)) {
+        return current;
       }
 
+      const next = { ...current };
+      delete next[field];
       return next;
     });
 
@@ -159,6 +148,11 @@ export function AuthScreen({
 
   const handleFieldBlur = (field: "email" | "password") => {
     const value = field === "email" ? email : password;
+
+    if (!value) {
+      // Leaving an empty field is not an error until the user tries to submit.
+      return;
+    }
 
     setErrors((current) => {
       const next = { ...current };
@@ -193,7 +187,7 @@ export function AuthScreen({
 
     setErrors(nextErrors);
 
-    if (emailError || passwordError || !canSubmit) {
+    if (emailError || passwordError) {
       setNotice(null);
       return;
     }
@@ -202,7 +196,7 @@ export function AuthScreen({
     setNotice(null);
 
     const result = await loginWithBackend({
-      email: trimmedEmail.toLowerCase(),
+      email: email.trim().toLowerCase(),
       password,
     });
 
@@ -222,26 +216,15 @@ export function AuthScreen({
     await refreshMobileSessionFromBackend({ force: true });
 
     setIsSubmitting(false);
-    setNotice({
-      type: "success",
-      text: result.message || "Logged in successfully.",
-    });
     showFlashFeedback(result.message || "Login successful.");
-
-    router.replace(
-      buildPostLoginHref({
-        fallbackHref: defaultReturnTo,
-        isStoreOwner: false,
-        primaryStoreId: null,
-        returnTo,
-      }),
-    );
+    // Navigation happens once, in the effect above, as soon as the session is
+    // set, using the account's real role (customer vs store owner).
   };
 
   if (!hydrated) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Loading...</Text>
         </View>
@@ -252,7 +235,7 @@ export function AuthScreen({
   if (hasSession) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>Opening your account...</Text>
         </View>
@@ -262,7 +245,7 @@ export function AuthScreen({
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -327,14 +310,7 @@ export function AuthScreen({
                   ]}
                 >
                   <View style={styles.brandGlow} />
-                  <Text
-                    style={[
-                      styles.brandMarkText,
-                      isSmallScreen ? styles.brandMarkTextSmall : null,
-                    ]}
-                  >
-                    N
-                  </Text>
+                  <NearaLogo size={isSmallScreen ? 44 : 50} />
                 </View>
 
                 <View style={styles.brandTextWrap}>
@@ -369,7 +345,7 @@ export function AuthScreen({
                   <View style={styles.trustRow}>
                     <View style={styles.trustPill}>
                       <Ionicons
-                        color={theme.colors.accent}
+                        color={tc(theme.colors.accent)}
                         name="shield-checkmark-outline"
                         size={14}
                       />
@@ -377,7 +353,7 @@ export function AuthScreen({
                     </View>
                     <View style={styles.trustPill}>
                       <Ionicons
-                        color={theme.colors.accent}
+                        color={tc(theme.colors.accent)}
                         name="chatbubble-ellipses-outline"
                         size={14}
                       />
@@ -395,15 +371,20 @@ export function AuthScreen({
                         errors.email && styles.inputShellError,
                       ]}
                     >
-                      <Ionicons color="#7F8EAD" name="mail-outline" size={18} />
+                      <Ionicons color={tc("#7F8EAD")} name="mail-outline" size={18} />
                       <TextInput
                         autoCapitalize="none"
+                        autoComplete="email"
+                        autoCorrect={false}
+                        importantForAutofill="yes"
                         keyboardType="email-address"
                         onBlur={() => handleFieldBlur("email")}
+                        returnKeyType="next"
+                        textContentType="username"
                         onChangeText={(value) => setFieldValue("email", value)}
                         placeholder="Enter your email"
-                        placeholderTextColor={theme.colors.mutedText}
-                        selectionColor={theme.colors.accent}
+                        placeholderTextColor={tc(theme.colors.mutedText)}
+                        selectionColor={tc(theme.colors.accent)}
                         style={styles.input}
                         value={email}
                       />
@@ -422,20 +403,26 @@ export function AuthScreen({
                       ]}
                     >
                       <Ionicons
-                        color="#7F8EAD"
+                        color={tc("#7F8EAD")}
                         name="lock-closed-outline"
                         size={18}
                       />
                       <TextInput
                         autoCapitalize="none"
+                        autoComplete="current-password"
+                        autoCorrect={false}
+                        importantForAutofill="yes"
                         onBlur={() => handleFieldBlur("password")}
+                        onSubmitEditing={() => void handleSubmit()}
+                        returnKeyType="go"
+                        textContentType="password"
                         onChangeText={(value) =>
                           setFieldValue("password", value)
                         }
                         placeholder="Enter your password"
-                        placeholderTextColor={theme.colors.mutedText}
+                        placeholderTextColor={tc(theme.colors.mutedText)}
                         secureTextEntry={!showPassword}
-                        selectionColor={theme.colors.accent}
+                        selectionColor={tc(theme.colors.accent)}
                         style={styles.input}
                         value={password}
                       />
@@ -444,7 +431,7 @@ export function AuthScreen({
                         onPress={() => setShowPassword((current) => !current)}
                       >
                         <Ionicons
-                          color="#B8C2D9"
+                          color={tc("#B8C2D9")}
                           name={
                             showPassword ? "eye-off-outline" : "eye-outline"
                           }
@@ -473,7 +460,7 @@ export function AuthScreen({
                   <Button
                     label={isSubmitting ? "Logging in..." : "Log In"}
                     onPress={handleSubmit}
-                    disabled={!canSubmit || isSubmitting}
+                    disabled={isSubmitting}
                   />
                 </View>
               </View>
@@ -495,7 +482,7 @@ export function AuthScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

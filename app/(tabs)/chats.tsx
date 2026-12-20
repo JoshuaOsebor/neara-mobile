@@ -1,7 +1,12 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BackPillButton } from "@/components/ui/back-pill-button";
@@ -19,6 +24,7 @@ import {
 } from "@/services/chat-api";
 import { useMobileSession } from "@/services/mobile-session";
 import { getFreeMessagesRemaining } from "@/services/role-access";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export default function ChatsTab() {
   const router = useRouter();
@@ -91,7 +97,7 @@ export default function ChatsTab() {
   if (!session.isAuthenticated || session.isStoreOwner) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <View style={styles.loadingWrap}>
           <Text style={styles.loadingText}>
             {!session.isAuthenticated ? "Opening..." : "Loading..."}
@@ -103,7 +109,7 @@ export default function ChatsTab() {
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
 
       <ScrollView
         bounces={false}
@@ -230,7 +236,7 @@ export default function ChatsTab() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   safeArea: {
     flex: 1,
     backgroundColor: "transparent",

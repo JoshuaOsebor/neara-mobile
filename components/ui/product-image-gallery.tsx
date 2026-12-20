@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ScrollView,
-  StyleSheet,
   TouchableOpacity,
   View,
   type ViewStyle,
@@ -9,6 +8,7 @@ import {
 
 import { RemoteProductImage } from "@/components/ui/remote-product-image";
 import { theme } from "@/constants/theme";
+import { createThemedStyles } from "@/constants/color-mode";
 
 export type ProductImageGalleryProps = {
   images: string[];
@@ -159,7 +159,7 @@ function getSizeStyles(size: "small" | "medium" | "large") {
   };
 }
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   galleryWrap: {
     alignItems: "center",
     gap: 6,

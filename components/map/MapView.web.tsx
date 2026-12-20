@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   type ViewStyle,
@@ -16,6 +15,7 @@ import {
   type UserCoordinates,
 } from "@/services/location";
 import type { StoreListItem } from "@/services/store-data";
+import { createThemedStyles, tc } from "@/constants/color-mode";
 
 function formatCoordinate(value: number | null | undefined) {
   if (!Number.isFinite(value)) {
@@ -65,7 +65,7 @@ export function NearaMapView({
           <Text style={styles.title}>Map is simplified on web</Text>
         </View>
         <Pressable onPress={onRequestLocation} style={styles.locationButton}>
-          <Ionicons color="#D9E4FF" name="locate-outline" size={16} />
+          <Ionicons color={tc("#D9E4FF")} name="locate-outline" size={16} />
           <Text style={styles.locationButtonText}>Use my location</Text>
         </Pressable>
       </View>
@@ -112,7 +112,7 @@ export function NearaMapView({
                   </Text>
                   {isSelected ? (
                     <Ionicons
-                      color="#4A88FF"
+                      color={tc("#4A88FF")}
                       name="checkmark-circle"
                       size={18}
                     />
@@ -144,7 +144,7 @@ export function NearaMapView({
 
 export { NearaMapView as MapView };
 
-const styles = StyleSheet.create({
+const styles = createThemedStyles({
   container: {
     backgroundColor: "rgba(10,15,31,0.96)",
     borderColor: "rgba(255,255,255,0.08)",
