@@ -14,8 +14,8 @@
  *  - text that sits on a solid blue button stays white (`keepColor` option)
  *  - shadows are never changed
  *
- * The user's choice ("system" | "light" | "dark") is persisted. "system" follows
- * the phone setting. The choice is also pushed to the native side with
+ * The user's choice ("system" | "light" | "dark") is persisted; a fresh install
+ * starts on "dark". "system" follows the phone setting. The choice is also pushed to the native side with
  * Appearance.setColorScheme so the keyboard, alerts, Apple Maps and the status
  * bar follow it too.
  */
@@ -28,7 +28,10 @@ export type ColorModePreference = "system" | ColorScheme;
 
 const PREFERENCE_STORAGE_KEY = "neara-color-mode:v1";
 
-let preference: ColorModePreference = "system";
+// Dark is the default for a fresh install. Once someone picks Auto or Light
+// that choice is saved and used from then on.
+const DEFAULT_PREFERENCE: ColorModePreference = "dark";
+let preference: ColorModePreference = DEFAULT_PREFERENCE;
 let systemScheme: ColorScheme = readSystemScheme();
 let isHydrated = false;
 const listeners = new Set<() => void>();
