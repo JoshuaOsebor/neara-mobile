@@ -63,7 +63,10 @@ function isHttpImageUrl(value: string) {
   return /^https?:\/\//i.test(value.trim());
 }
 
-async function uploadStoreImage(imageValue: string) {
+async function uploadStoreImage(
+  imageValue: string,
+  token: string | null | undefined,
+) {
   const trimmedImage = imageValue.trim();
 
   if (!trimmedImage || isHttpImageUrl(trimmedImage)) {
@@ -99,6 +102,8 @@ async function uploadStoreImage(imageValue: string) {
   }>("/api/upload/test", {
     body: formData,
     method: "POST",
+    // Uploads require a signed-in user.
+    token: token || null,
   });
 
   if (!uploadResult.ok || !uploadResult.data?.secure_url) {
@@ -365,7 +370,7 @@ export default function StoreEditScreen() {
             return imageValue.trim();
           }
 
-          const uploadResult = await uploadStoreImage(imageValue);
+          const uploadResult = await uploadStoreImage(imageValue, session.authToken);
           return uploadResult.secure_url || "";
         }),
       );

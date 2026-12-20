@@ -118,7 +118,10 @@ function isHttpImageUrl(value: string) {
   return /^https?:\/\//i.test(value.trim());
 }
 
-async function uploadProductImage(imageValue: string) {
+async function uploadProductImage(
+  imageValue: string,
+  token: string | null | undefined,
+) {
   const trimmedImage = imageValue.trim();
 
   if (!trimmedImage || isHttpImageUrl(trimmedImage)) {
@@ -154,6 +157,8 @@ async function uploadProductImage(imageValue: string) {
   }>("/api/upload/test", {
     body: formData,
     method: "POST",
+    // Uploads require a signed-in user.
+    token: token || null,
   });
 
   if (!uploadResult.ok || !uploadResult.data?.secure_url) {
@@ -600,7 +605,7 @@ export default function AddStoreProductScreen() {
 
         void (async () => {
           try {
-            const uploadResponse = await uploadProductImage(nextImage);
+            const uploadResponse = await uploadProductImage(nextImage, session.authToken);
 
             if (!uploadResponse.secure_url) {
               return;
@@ -729,7 +734,7 @@ export default function AddStoreProductScreen() {
               };
             }
 
-            const uploadResponse = await uploadProductImage(imageValue);
+            const uploadResponse = await uploadProductImage(imageValue, session.authToken);
 
             if (!uploadResponse.secure_url) {
               throw new Error("Image upload failed.");
