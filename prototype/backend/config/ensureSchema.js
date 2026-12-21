@@ -152,6 +152,33 @@ async function ensureSchema() {
       );
     `);
 
+    // Chat safety: who blocked whom, and reports for admins to review.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS user_blocks (
+        blocker_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        blocked_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (blocker_id, blocked_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS chat_reports (
+        id SERIAL PRIMARY KEY,
+        reporter_id INT REFERENCES users(id) ON DELETE SET NULL,
+        reported_user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        store_id INT,
+        conversation_id INT,
+        reason TEXT NOT NULL,
+        details TEXT,
+        messages JSONB NOT NULL DEFAULT '[]'::JSONB,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS chat_reports_one_open_per_chat
+        ON chat_reports (reporter_id, conversation_id)
+        WHERE status = 'open';
+    `);
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS subscriptions (
         id SERIAL PRIMARY KEY,
@@ -222,6 +249,7 @@ async function ensureSchema() {
         ADD COLUMN IF NOT EXISTS state TEXT,
         ADD COLUMN IF NOT EXISTS country TEXT,
         ADD COLUMN IF NOT EXISTS delivery_available BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS opening_hours JSONB,
         ADD COLUMN IF NOT EXISTS latitude NUMERIC,
         ADD COLUMN IF NOT EXISTS longitude NUMERIC,
         ADD COLUMN IF NOT EXISTS phone_number TEXT,
