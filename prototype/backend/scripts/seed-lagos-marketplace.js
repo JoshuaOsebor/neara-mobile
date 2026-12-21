@@ -1,4 +1,5 @@
 require("dotenv").config();
+require("./assert-local-database")();
 
 const bcrypt = require("bcrypt");
 const ensureSchema = require("../config/ensureSchema");

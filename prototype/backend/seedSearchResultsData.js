@@ -1,4 +1,5 @@
 require("dotenv").config();
+require("./scripts/assert-local-database")();
 
 const bcrypt = require("bcrypt");
 const { Pool } = require("pg");

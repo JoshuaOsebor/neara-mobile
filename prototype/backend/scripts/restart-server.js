@@ -1,5 +1,3 @@
-/* global __dirname */
-
 const http = require("http");
 const { execFileSync, spawn } = require("child_process");
 const path = require("path");
