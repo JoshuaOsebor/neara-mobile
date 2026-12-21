@@ -3,6 +3,7 @@ import {
     requestMobileApiFormData,
     requestMobileApiNoCache,
 } from "@/services/api";
+import { appendLocalFile } from "@/services/upload-file";
 import { invalidateStoreCache } from "@/services/store-api";
 import { invalidateStoreDetailCache } from "@/services/store-data";
 
@@ -294,11 +295,11 @@ export async function importProductsCsvWithBackend(
 ) {
   const formData = new FormData();
   formData.append("store_id", String(payload.store_id));
-  formData.append("file", {
+  await appendLocalFile(formData, "file", {
     name: payload.file.name,
     type: payload.file.mimeType || "text/csv",
     uri: payload.file.uri,
-  } as never);
+  });
 
   const result = await requestMobileApiFormData<
     ProductMutationResponse & {

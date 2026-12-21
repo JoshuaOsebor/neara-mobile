@@ -22,6 +22,7 @@ import { BackPillButton } from "@/components/ui/back-pill-button";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { theme } from "@/constants/theme";
+import { appendLocalFile } from "@/services/upload-file";
 import { requestMobileApiFormData, toFriendlyNetworkError } from "@/services/api";
 import { buildSessionPatchFromStore } from "@/services/auth-api";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
@@ -77,23 +78,13 @@ async function uploadStoreImage(
   }
 
   const formData = new FormData();
-  const isDataUrl = trimmedImage.startsWith("data:image/");
-
-  if (isDataUrl) {
-    const mimeTypeMatch = trimmedImage.match(
-      /^data:(image\/[\w.+-]+);base64,/i,
-    );
-    const mimeType = mimeTypeMatch?.[1] || "image/jpeg";
-    const extension = mimeType.split("/")[1] || "jpg";
-    const blob = await fetch(trimmedImage).then((response) => response.blob());
-    formData.append("image", blob, `store-image.${extension}`);
-  } else {
-    formData.append("image", {
-      uri: trimmedImage,
-      name: "store-image.jpg",
-      type: "image/jpeg",
-    } as never);
-  }
+  const mimeType =
+    trimmedImage.match(/^data:(image\/[\w.+-]+);base64,/i)?.[1] || "image/jpeg";
+  await appendLocalFile(formData, "image", {
+    name: `store-image.${mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1]}`,
+    type: mimeType,
+    uri: trimmedImage,
+  });
 
   const uploadResult = await requestMobileApiFormData<{
     message?: string;

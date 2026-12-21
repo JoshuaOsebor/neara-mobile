@@ -26,6 +26,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AppImage } from "@/components/ui/app-image";
 import { theme } from "@/constants/theme";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
+import { appendLocalFile } from "@/services/upload-file";
 import { requestMobileApiFormData, toFriendlyNetworkError } from "@/services/api";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import { useMobileSession } from "@/services/mobile-session";
@@ -132,23 +133,13 @@ async function uploadProductImage(
   }
 
   const formData = new FormData();
-  const isDataUrl = trimmedImage.startsWith("data:image/");
-
-  if (isDataUrl) {
-    const mimeTypeMatch = trimmedImage.match(
-      /^data:(image\/[\w.+-]+);base64,/i,
-    );
-    const mimeType = mimeTypeMatch?.[1] || "image/jpeg";
-    const extension = mimeType.split("/")[1] || "jpg";
-    const blob = await fetch(trimmedImage).then((response) => response.blob());
-    formData.append("image", blob, `product-image.${extension}`);
-  } else {
-    formData.append("image", {
-      uri: trimmedImage,
-      name: "product-image.jpg",
-      type: "image/jpeg",
-    } as never);
-  }
+  const mimeType =
+    trimmedImage.match(/^data:(image\/[\w.+-]+);base64,/i)?.[1] || "image/jpeg";
+  await appendLocalFile(formData, "image", {
+    name: `product-image.${mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1]}`,
+    type: mimeType,
+    uri: trimmedImage,
+  });
 
   const uploadResult = await requestMobileApiFormData<{
     message?: string;

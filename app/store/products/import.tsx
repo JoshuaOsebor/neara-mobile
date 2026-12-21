@@ -3,6 +3,7 @@ import { theme } from "@/constants/theme";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import { useMobileSession } from "@/services/mobile-session";
 import { importProductsCsvWithBackend } from "@/services/product-api";
+import { readLocalTextFile } from "@/services/upload-file";
 import {
   formatUnitCountLabel,
   parseProductImportCsv,
@@ -136,8 +137,7 @@ export default function ImportProductsScreen() {
     const asset = result.assets[0];
 
     try {
-      const fileResponse = await fetch(asset.uri);
-      const csvText = await fileResponse.text();
+      const csvText = await readLocalTextFile(asset.uri);
       const parsedPreview = parseProductImportCsv(csvText);
 
       setSelectedFile({
