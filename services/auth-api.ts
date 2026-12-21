@@ -222,6 +222,28 @@ function normalizeCoordinate(value: string | number | null | undefined) {
   return null;
 }
 
+/**
+ * Chat replies only carry Pro status and the message count, so update just
+ * those. Rebuilding the whole session from them dropped store owner and admin.
+ */
+export function buildSessionPatchFromChatUser(user: {
+  messages_sent_count?: number | null;
+  premium?: boolean | null;
+  premium_status?: boolean | null;
+}): Partial<MobileUser> {
+  const current = getMobileSession();
+  const isPro = isTruthyFlag(user.premium_status) || isTruthyFlag(user.premium);
+
+  return {
+    accountType: getAccountType(isPro),
+    isPro,
+    messagesSentCount: Number(
+      user.messages_sent_count ?? current.messagesSentCount,
+    ),
+    roles: buildActiveRoles(isPro, current.isStoreOwner),
+  };
+}
+
 export function buildSessionPatchFromAuthUser(
   user: BackendUser,
   token?: string | null,

@@ -4,7 +4,7 @@ import { ChatInputBar } from "@/components/ui/chat-input-bar";
 import { ErrorCard, LoadingCard, SkeletonCard } from "@/components/ux-state";
 import { theme } from "@/constants/theme";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
-import { buildSessionPatchFromAuthUser } from "@/services/auth-api";
+import { buildSessionPatchFromChatUser } from "@/services/auth-api";
 import {
   fetchChatConversation,
   fetchStoreChatPreview,
@@ -517,22 +517,7 @@ export default function ChatThreadScreen() {
       }
 
       if (result.user && typeof result.user.premium_status === "boolean") {
-        updateMobileSession({
-          ...buildSessionPatchFromAuthUser(
-            {
-              email: session.email,
-              id: session.id,
-              messages_sent_count:
-                result.user.messages_sent_count ?? session.messagesSentCount,
-              premium: result.user.premium,
-              premium_status: result.user.premium_status,
-            },
-            session.authToken,
-          ),
-          messagesSentCount: Number(
-            result.user.messages_sent_count ?? session.messagesSentCount,
-          ),
-        });
+        updateMobileSession(buildSessionPatchFromChatUser(result.user));
       }
 
       if (result.status === 402) {
@@ -560,19 +545,7 @@ export default function ChatThreadScreen() {
         result.user.messages_sent_count ?? session.messagesSentCount,
       );
 
-      updateMobileSession({
-        ...buildSessionPatchFromAuthUser(
-          {
-            email: session.email,
-            id: session.id,
-            messages_sent_count: nextMessagesSentCount,
-            premium: result.user.premium,
-            premium_status: result.user.premium_status,
-          },
-          session.authToken,
-        ),
-        messagesSentCount: nextMessagesSentCount,
-      });
+      updateMobileSession(buildSessionPatchFromChatUser(result.user));
 
       if (
         !(
@@ -644,7 +617,7 @@ export default function ChatThreadScreen() {
   };
 
   const title = storeName || "Chat";
-  const subtitle = conversation?.messages?.length ? "Online" : "Responds fast";
+  const subtitle = "Messages on Neara";
   const messages = conversation?.messages ?? [];
   const hasDraftPreview =
     !conversationId && !messages.length && Boolean(draft.trim());
