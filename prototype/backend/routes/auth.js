@@ -3,6 +3,7 @@
 // - `/login` authenticates and returns a JWT
 // - `/me` returns the authenticated user's details
 // - Subscription expiry is enforced on every login and /me request
+const crypto = require("crypto");
 const express = require("express");
 const bcrypt = require("bcrypt");
 const rateLimit = require("express-rate-limit");
@@ -16,16 +17,28 @@ const {
   sendSuccess,
 } = require("../utils/apiResponse");
 const { auth: AUTH_MESSAGES } = require("../config/messages.json");
+const cloudinary = require("../config/cloudinary");
+const {
+  isEmailConfigured,
+  sendPasswordResetEmail,
+} = require("../services/email");
+const { disconnectUserSockets } = require("../services/socket-server");
+const { invalidatePublicReadCaches } = require("../utils/publicRouteCaches");
 const { checkAndExpireProSubscription } = require("../utils/subscriptionUtils");
 
 const router = express.Router();
 const pool = require("../config/db");
-const STORE_HEADER_IMAGE_SLOT_COUNT = 4;
 const ROLE_USER = "user";
 const ROLE_PRO = "pro";
 const ROLE_STORE_OWNER = "store_owner";
 const ROLE_ORDER = Object.freeze([ROLE_USER, ROLE_PRO, ROLE_STORE_OWNER]);
 const AUTH_BCRYPT_ROUNDS = 12;
+// Keeps full email addresses out of the server logs ("jo***@gmail.com").
+function maskEmail(value) {
+  const [name, domain] = String(value || "").split("@");
+  return domain ? `${name.slice(0, 2)}***@${domain}` : "";
+}
+
 const EXISTING_ACCOUNT_MESSAGE = AUTH_MESSAGES.signup.emailExists;
 const authReadLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -64,34 +77,8 @@ function normalizeNullableText(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function normalizeHeaderImages(value, fallbackImageUrl = null) {
-  const normalized = (Array.isArray(value) ? value : [])
-    .slice(0, STORE_HEADER_IMAGE_SLOT_COUNT)
-    .map((item) => normalizeNullableText(item));
-  const compact = normalized.filter(Boolean);
 
-  if (compact.length > 0) {
-    return compact;
-  }
 
-  const fallback = normalizeNullableText(fallbackImageUrl);
-  return fallback ? [fallback] : [];
-}
-
-function pickPrimaryStoreImage(headerImages, fallbackImageUrl = null) {
-  const fromHeaders = Array.isArray(headerImages)
-    ? headerImages.find((item) => normalizeNullableText(item))
-    : null;
-
-  return (
-    normalizeNullableText(fromHeaders) ||
-    normalizeNullableText(fallbackImageUrl)
-  );
-}
-
-function serializeHeaderImages(headerImages) {
-  return JSON.stringify(normalizeHeaderImages(headerImages));
-}
 
 function normalizeUserRoles(rawRoles, extraRoles = []) {
   const values = [
@@ -166,34 +153,6 @@ function buildSignedUserToken(user) {
   return signUserToken(user);
 }
 
-async function findExistingOwnerStore(client, userId) {
-  const { rows } = await client.query(
-    `
-      SELECT
-        id,
-        owner_id,
-        store_name,
-        category,
-        phone_number,
-        description,
-        image_url,
-        header_images,
-        address,
-        state,
-        country,
-        latitude,
-        longitude,
-        created_at
-      FROM stores
-      WHERE owner_id = $1
-      ORDER BY created_at ASC, id ASC
-      LIMIT 1
-    `,
-    [userId],
-  );
-
-  return rows[0] || null;
-}
 
 function getPublicUserSelectClause(alias = "u") {
   return `
@@ -296,29 +255,6 @@ async function ensureUserRoles(client, user, extraRoles = []) {
   };
 }
 
-function buildOwnerRegistrationLogBody(body) {
-  const imageUrl = String(body?.store?.image_url || "");
-  const headerImages = Array.isArray(body?.store?.header_images)
-    ? body.store.header_images.map((item) =>
-        item ? `[redacted:${String(item).length} chars]` : null,
-      )
-    : body?.store?.header_images;
-
-  return {
-    owner: {
-      ...(body?.owner || {}),
-      email: normalizeEmail(body?.owner?.email),
-      password: body?.owner?.password
-        ? `[redacted:${String(body.owner.password).length} chars]`
-        : "",
-    },
-    store: {
-      ...(body?.store || {}),
-      image_url: imageUrl ? `[redacted:${imageUrl.length} chars]` : "",
-      header_images: headerImages,
-    },
-  };
-}
 
 function buildErrorLog(error) {
   return {
@@ -489,7 +425,7 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
     const { name, email, password, phone_number } = req.body;
     const normalizedEmail = normalizeEmail(email);
     logRouteHit(req, routeLabel, {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
       hasName: Boolean(name),
     });
     const markStep = (step, details = {}) => {
@@ -499,16 +435,16 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
     };
 
     markStep("signup start", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
       hasName: Boolean(name),
     });
 
     if (!name || !normalizedEmail || !password) {
       logAuthFlowStep(routeLabel, "validation failed", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
       });
       logRouteFailure(req, routeLabel, 400, "All fields are required", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
       });
       return sendError(res, 400, AUTH_MESSAGES.signup.failed, {
         message: AUTH_MESSAGES.signup.failed,
@@ -517,7 +453,7 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
 
     if (!isValidEmail(normalizedEmail)) {
       logRouteFailure(req, routeLabel, 400, "Email is invalid", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
       });
       return sendError(res, 400, AUTH_MESSAGES.signup.failed, {
         message: AUTH_MESSAGES.signup.failed,
@@ -531,7 +467,7 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
         400,
         "Password must be at least 6 characters",
         {
-          email: normalizedEmail,
+          email: maskEmail(normalizedEmail),
         },
       );
       return sendError(res, 400, AUTH_MESSAGES.signup.failed, {
@@ -540,16 +476,16 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
     }
 
     markStep("validation passed", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
 
     client = await pool.connect();
     markStep("database connection acquired", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
 
     markStep("checking existing user", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
     const existingUser = await client.query(
       `
@@ -581,12 +517,12 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
         existingUser.rows[0];
 
       logAuthFlowStep(routeLabel, "signup failed", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
         reason: "account already has user role",
         userId: existingAccount.id,
       });
       logRouteFailure(req, routeLabel, 409, EXISTING_ACCOUNT_MESSAGE, {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
         userId: existingAccount.id,
       });
       return sendError(res, 409, EXISTING_ACCOUNT_MESSAGE, {
@@ -601,15 +537,15 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
     }
 
     markStep("creating auth account", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
     const hashedPassword = await bcrypt.hash(password, AUTH_BCRYPT_ROUNDS);
     markStep("password hashed", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
 
     markStep("inserting user", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
     const newUser = await client.query(
       `INSERT INTO users (name, email, password_hash, phone_number, is_admin, roles)
@@ -689,7 +625,7 @@ router.post("/signup", authWriteLimiter, async (req, res) => {
     ) {
       logRouteFailure(req, routeLabel, 409, EXISTING_ACCOUNT_MESSAGE, {
         currentStep,
-        email: normalizeEmail(req.body?.email),
+        email: maskEmail(normalizeEmail(req.body?.email)),
       });
       return sendError(res, 409, EXISTING_ACCOUNT_MESSAGE, {
         message: EXISTING_ACCOUNT_MESSAGE,
@@ -741,11 +677,11 @@ router.post("/login", authWriteLimiter, async (req, res) => {
     const { email, password } = req.body;
     const normalizedEmail = normalizeEmail(email);
     logRouteHit(req, "auth/login", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
 
     logAuthFlowStep("auth/login", "login request started", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
 
     if (!normalizedEmail || !password) {
@@ -756,7 +692,7 @@ router.post("/login", authWriteLimiter, async (req, res) => {
         400,
         "Email and password are required",
         {
-          email: normalizedEmail,
+          email: maskEmail(normalizedEmail),
         },
       );
       return sendError(res, 400, AUTH_MESSAGES.login.invalidCredentials, {
@@ -767,7 +703,7 @@ router.post("/login", authWriteLimiter, async (req, res) => {
     if (!isValidEmail(normalizedEmail)) {
       currentStep = "validation failed";
       logRouteFailure(req, "auth/login", 400, "Email is invalid", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
       });
       return sendError(res, 400, AUTH_MESSAGES.login.invalidCredentials, {
         message: AUTH_MESSAGES.login.invalidCredentials,
@@ -782,7 +718,7 @@ router.post("/login", authWriteLimiter, async (req, res) => {
         400,
         "Password must be at least 6 characters",
         {
-          email: normalizedEmail,
+          email: maskEmail(normalizedEmail),
         },
       );
       return sendError(res, 400, AUTH_MESSAGES.login.invalidCredentials, {
@@ -793,12 +729,12 @@ router.post("/login", authWriteLimiter, async (req, res) => {
     currentStep = "database connection";
     client = await pool.connect();
     logAuthFlowStep("auth/login", "database connection acquired", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
 
     currentStep = "user lookup";
     logAuthFlowStep("auth/login", "user lookup started", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
     });
     const userResult = await client.query(
       `
@@ -825,11 +761,11 @@ router.post("/login", authWriteLimiter, async (req, res) => {
 
     if (userResult.rows.length === 0) {
       logAuthFlowStep("auth/login", "user lookup finished", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
         foundUser: false,
       });
       logRouteFailure(req, "auth/login", 400, "Invalid email or password", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
       });
       return sendError(res, 400, AUTH_MESSAGES.login.invalidCredentials, {
         message: AUTH_MESSAGES.login.invalidCredentials,
@@ -838,7 +774,7 @@ router.post("/login", authWriteLimiter, async (req, res) => {
 
     const matchedUser = userResult.rows[0];
     logAuthFlowStep("auth/login", "user lookup finished", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
       foundUser: true,
       userId: matchedUser.id,
     });
@@ -846,14 +782,14 @@ router.post("/login", authWriteLimiter, async (req, res) => {
     currentStep = "password compare";
     const isMatch = await bcrypt.compare(password, matchedUser.password_hash);
     logAuthFlowStep("auth/login", "password compare finished", {
-      email: normalizedEmail,
+      email: maskEmail(normalizedEmail),
       userId: matchedUser.id,
       isMatch,
     });
 
     if (!isMatch) {
       logRouteFailure(req, "auth/login", 400, "Invalid email or password", {
-        email: normalizedEmail,
+        email: maskEmail(normalizedEmail),
         userId: matchedUser.id,
       });
       return sendError(res, 400, AUTH_MESSAGES.login.invalidCredentials, {
@@ -956,418 +892,14 @@ router.patch("/roles/pro", authMiddleware, async (req, res) => {
   });
 });
 
-router.post("/register-owner", authWriteLimiter, async (req, res) => {
-  let client;
-  let transactionOpen = false;
-  const routeLabel = "auth/register-owner";
-  const completedSteps = [];
-  let currentStep = "signup start";
+// Retired: this created an active store with no payment and no login. Owners
+// now sign up normally and get their store when their plan payment is confirmed.
+router.post("/register-owner", (req, res) =>
+  sendError(res, 410, "This sign-up route is no longer available.", {
+    message: "Sign up, then choose a store plan to open your store.",
+  }),
+);
 
-  const markStep = (step, details = {}) => {
-    currentStep = step;
-    completedSteps.push(step);
-    logAuthFlowStep(routeLabel, step, details);
-  };
-  try {
-    markStep("signup start", {
-      method: req.method,
-      url: req.originalUrl,
-      body: buildOwnerRegistrationLogBody(req.body),
-    });
-
-    const { owner, store } = req.body || {};
-
-    const ownerName = String(owner?.full_name || owner?.name || "").trim();
-    const ownerEmail = normalizeEmail(owner?.email);
-    const ownerPassword = String(owner?.password || "");
-    const ownerPhone = String(owner?.phone_number || "").trim();
-
-    const storeName = String(store?.store_name || "").trim();
-    const category = String(store?.category || "").trim();
-    const storePhone = String(store?.phone_number || "").trim();
-    const description = String(store?.description || "").trim();
-    const imageUrl = String(store?.image_url || "").trim();
-    const headerImages = normalizeHeaderImages(store?.header_images, imageUrl);
-    const primaryStoreImage = pickPrimaryStoreImage(headerImages, imageUrl);
-    const address = String(store?.address || "").trim();
-    const state = String(store?.state || store?.state_region || "").trim();
-    const country = String(store?.country || "").trim();
-    const hasLatitude =
-      store?.latitude !== undefined &&
-      store?.latitude !== null &&
-      String(store.latitude).trim() !== "";
-    const hasLongitude =
-      store?.longitude !== undefined &&
-      store?.longitude !== null &&
-      String(store.longitude).trim() !== "";
-    const latitude = hasLatitude ? Number(store?.latitude) : null;
-    const longitude = hasLongitude ? Number(store?.longitude) : null;
-    const jwtSecret = getJwtSecretOrThrow();
-    const validationResult = {
-      ownerName: Boolean(ownerName),
-      ownerEmail: Boolean(ownerEmail),
-      ownerPassword: Boolean(ownerPassword),
-      ownerPhone: Boolean(ownerPhone),
-      storeName: Boolean(storeName),
-      category: Boolean(category),
-      storePhone: Boolean(storePhone),
-      description: Boolean(description),
-      address: Boolean(address),
-      latitudeIsFinite: latitude === null ? null : Number.isFinite(latitude),
-      longitudeIsFinite: longitude === null ? null : Number.isFinite(longitude),
-      passwordLength: ownerPassword.length,
-    };
-
-    logAuthFlowStep(routeLabel, "normalized signup payload", {
-      ownerName,
-      ownerEmail,
-      ownerPhone,
-      storeName,
-      category,
-      storePhone,
-      address,
-      state,
-      country,
-      latitude,
-      longitude,
-      latitudeType: typeof store?.latitude,
-      longitudeType: typeof store?.longitude,
-      ownerId: null,
-    });
-    logAuthFlowStep(routeLabel, "validation result", validationResult);
-
-    if (
-      !ownerName ||
-      !ownerEmail ||
-      !ownerPassword ||
-      !ownerPhone ||
-      !storeName ||
-      !category ||
-      !storePhone ||
-      !address
-    ) {
-      logAuthFlowStep(routeLabel, "validation failed", validationResult);
-      return res.status(400).json({
-        success: false,
-        error: AUTH_MESSAGES.signup.failed,
-        message: AUTH_MESSAGES.signup.failed,
-      });
-    }
-
-    if (hasLatitude !== hasLongitude) {
-      logAuthFlowStep(routeLabel, "validation failed", {
-        ...validationResult,
-        reason: "partial coordinates",
-      });
-      return res.status(400).json({
-        success: false,
-        error: AUTH_MESSAGES.signup.failed,
-        message: AUTH_MESSAGES.signup.failed,
-      });
-    }
-
-    if (
-      (latitude !== null && !Number.isFinite(latitude)) ||
-      (longitude !== null && !Number.isFinite(longitude))
-    ) {
-      logAuthFlowStep(routeLabel, "validation failed", {
-        ...validationResult,
-        reason: "invalid coordinates",
-      });
-      return res.status(400).json({
-        success: false,
-        error: AUTH_MESSAGES.signup.failed,
-        message: AUTH_MESSAGES.signup.failed,
-      });
-    }
-
-    if (!isValidEmail(ownerEmail)) {
-      logAuthFlowStep(routeLabel, "validation failed", {
-        ...validationResult,
-        reason: "invalid email",
-      });
-      return res.status(400).json({
-        success: false,
-        error: AUTH_MESSAGES.signup.failed,
-        message: AUTH_MESSAGES.signup.failed,
-      });
-    }
-
-    if (ownerPassword.length < 6) {
-      logAuthFlowStep(routeLabel, "validation failed", {
-        ...validationResult,
-        reason: "password too short",
-      });
-      return res.status(400).json({
-        success: false,
-        error: AUTH_MESSAGES.signup.failed,
-        message: AUTH_MESSAGES.signup.failed,
-      });
-    }
-
-    markStep("validation passed", {
-      ownerEmail,
-    });
-
-    client = await pool.connect();
-    logAuthFlowStep(routeLabel, "database client acquired");
-
-    await client.query("BEGIN");
-    transactionOpen = true;
-    logAuthFlowStep(routeLabel, "transaction started");
-
-    logAuthFlowStep(routeLabel, "existing user lookup", {
-      ownerEmail,
-    });
-    const existingUser = await client.query(
-      `SELECT
-         u.password_hash,
-         ${getPublicUserSelectClause("u")}
-       FROM users u
-       WHERE LOWER(email) = $1
-       ORDER BY u.id ASC
-       LIMIT 1`,
-      [ownerEmail],
-    );
-    logAuthFlowStep(routeLabel, "existing user lookup result", {
-      rowCount: existingUser.rows.length,
-    });
-
-    let user;
-    let usedExistingUser = false;
-
-    markStep("creating auth account", {
-      ownerEmail,
-      usingExistingAccount: existingUser.rows.length > 0,
-    });
-
-    if (existingUser.rows.length > 0) {
-      const matchedUser = existingUser.rows[0];
-      const passwordMatches = await bcrypt.compare(
-        ownerPassword,
-        matchedUser.password_hash,
-      );
-
-      if (!passwordMatches) {
-        await client.query("ROLLBACK");
-        transactionOpen = false;
-        logAuthFlowStep(routeLabel, "signup failed", {
-          ownerEmail,
-          reason: "duplicate email with password mismatch",
-          userId: matchedUser.id,
-        });
-        return res.status(409).json({
-          message: EXISTING_ACCOUNT_MESSAGE,
-        });
-      }
-
-      const existingOwnerStore = await findExistingOwnerStore(
-        client,
-        matchedUser.id,
-      );
-
-      if (existingOwnerStore) {
-        const existingOwnerUser =
-          (await syncUserRoles(client, matchedUser.id, [ROLE_STORE_OWNER])) ||
-          matchedUser;
-        await client.query("ROLLBACK");
-        transactionOpen = false;
-        logAuthFlowStep(routeLabel, "signup failed", {
-          ownerEmail,
-          reason: "account already has store owner access",
-          storeId: existingOwnerStore.id,
-          userId: matchedUser.id,
-        });
-        return res.status(409).json({
-          message: EXISTING_ACCOUNT_MESSAGE,
-          meta: {
-            completedSteps,
-            existingStore: true,
-            usedExistingUser: true,
-          },
-          token: buildSignedUserToken(existingOwnerUser, jwtSecret),
-          user: buildPublicUser(existingOwnerUser),
-          store: existingOwnerStore,
-        });
-      }
-
-      await client.query(
-        `UPDATE users
-         SET name = $1,
-             phone_number = $2
-         WHERE id = $3`,
-        [ownerName, ownerPhone || null, matchedUser.id],
-      );
-
-      markStep("auth account created", {
-        userId: matchedUser.id,
-        reusedExistingUser: true,
-      });
-      markStep("creating user profile", {
-        userId: matchedUser.id,
-      });
-      user = await fetchPublicUserById(client, matchedUser.id);
-      markStep("user profile created", {
-        userId: user.id,
-      });
-      markStep("assigning role", {
-        role: ROLE_STORE_OWNER,
-        userId: user.id,
-      });
-      markStep("role assigned", {
-        role: deriveUserRoles(user).includes(ROLE_PRO)
-          ? "user,pro,store_owner"
-          : "user,store_owner",
-        userId: user.id,
-      });
-      usedExistingUser = true;
-      logAuthFlowStep(routeLabel, "reusing existing user", {
-        userId: user.id,
-        email: user.email,
-      });
-    } else {
-      logAuthFlowStep(routeLabel, "hashing password", {
-        ownerEmail,
-        passwordLength: ownerPassword.length,
-      });
-      const hashedPassword = await bcrypt.hash(
-        ownerPassword,
-        AUTH_BCRYPT_ROUNDS,
-      );
-
-      logAuthFlowStep(routeLabel, "user insert inputs", {
-        name: ownerName,
-        email: ownerEmail,
-        phone_number: ownerPhone || null,
-      });
-      const userResult = await client.query(
-        `INSERT INTO users (name, email, password_hash, phone_number, is_admin, roles)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id`,
-        [ownerName, ownerEmail, hashedPassword, ownerPhone, false, [ROLE_USER]],
-      );
-
-      user = await fetchPublicUserById(client, userResult.rows[0].id);
-      markStep("auth account created", {
-        userId: user.id,
-        reusedExistingUser: false,
-      });
-      markStep("creating user profile", {
-        userId: user.id,
-      });
-      markStep("user profile created", {
-        userId: user.id,
-      });
-      markStep("assigning role", {
-        role: ROLE_STORE_OWNER,
-        userId: user.id,
-      });
-      markStep("role assigned", {
-        role: "user,store_owner",
-        userId: user.id,
-      });
-    }
-
-    logAuthFlowStep(routeLabel, "owner user ready", {
-      userId: user.id,
-      email: user.email,
-      reused: usedExistingUser,
-    });
-
-    markStep("saving store data", {
-      ownerId: user.id,
-      storeName,
-    });
-    logAuthFlowStep(routeLabel, "store insert inputs", {
-      owner_id: user.id,
-      store_name: storeName,
-      category,
-      phone_number: storePhone,
-      description: description || null,
-      image_url: primaryStoreImage,
-      header_images: headerImages.map((item) =>
-        item ? `[redacted:${String(item).length} chars]` : null,
-      ),
-      address,
-      state: state || null,
-      country: country || null,
-      latitude,
-      longitude,
-    });
-    const storeResult = await client.query(
-      `INSERT INTO stores
-        (owner_id, store_name, category, phone_number, description, image_url, header_images, address, state, country, latitude, longitude, subscription_status, subscription_expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', NOW() + INTERVAL '1 month')
-       RETURNING id, owner_id, store_name, category, phone_number, description, image_url, header_images, address, state, country, latitude, longitude, subscription_status, subscription_expires_at, created_at`,
-      [
-        user.id,
-        storeName,
-        category,
-        storePhone,
-        description || null,
-        primaryStoreImage,
-        serializeHeaderImages(headerImages),
-        address,
-        state || null,
-        country || null,
-        latitude,
-        longitude,
-      ],
-    );
-    markStep("store data saved", {
-      storeId: storeResult.rows[0]?.id,
-      ownerId: user.id,
-    });
-    user = await syncUserRoles(client, user.id, [ROLE_STORE_OWNER]);
-
-    await client.query("COMMIT");
-    transactionOpen = false;
-    logAuthFlowStep(routeLabel, "transaction committed", {
-      userId: user.id,
-      storeId: storeResult.rows[0]?.id,
-    });
-
-    const token = buildSignedUserToken(user, jwtSecret);
-
-    return res.status(201).json({
-      message: AUTH_MESSAGES.signup.success,
-      meta: {
-        completedSteps,
-        usedExistingUser,
-      },
-      token,
-      user: buildPublicUser(user),
-      store: storeResult.rows[0],
-    });
-  } catch (error) {
-    if (client && transactionOpen) {
-      try {
-        await client.query("ROLLBACK");
-        logAuthFlowStep(routeLabel, "transaction rolled back");
-      } catch (rollbackError) {
-        logAuthFlowError(routeLabel, "rollback failed", rollbackError);
-      }
-    }
-
-    logAuthFlowError(routeLabel, "signup failed", error, {
-      currentStep,
-    });
-    const statusCode = error?.code === "23505" ? 409 : 500;
-    return res.status(statusCode).json({
-      message: buildSignupFailureMessage(
-        currentStep,
-        error,
-        AUTH_MESSAGES.signup.failed,
-      ),
-    });
-  } finally {
-    if (client) {
-      client.release();
-    }
-  }
-});
-
-// Protected endpoint: return authenticated user's public profile
 router.get("/me", authReadLimiter, authMiddleware, async (req, res) => {
   return handleCurrentUserRequest(req, res, "auth/me");
 });
@@ -1523,6 +1055,282 @@ router.patch("/me", authMiddleware, async (req, res) => {
     client?.release();
   }
 });
+
+// --- Forgot password --------------------------------------------------------
+
+const RESET_CODE_MINUTES = 15;
+const RESET_MAX_ATTEMPTS = 5;
+const RESET_MAX_SENDS_PER_HOUR = 5;
+const RESET_RESEND_SECONDS = 60;
+const RESET_SENT_MESSAGE =
+  "If an account uses that email, we've sent it a 6-digit code.";
+const RESET_INVALID_MESSAGE =
+  "That code is wrong or has expired. Check it, or ask for a new one.";
+
+function hashResetCode(userId, code) {
+  return crypto
+    .createHmac("sha256", getJwtSecretOrThrow())
+    .update(`password-reset:${userId}:${code}`)
+    .digest("hex");
+}
+
+async function issueResetCode(email) {
+  const { rows } = await pool.query(
+    `SELECT id, email FROM users WHERE LOWER(email) = $1 LIMIT 1`,
+    [email],
+  );
+  const user = rows[0];
+
+  if (!user) {
+    return;
+  }
+
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  // One atomic statement, so parallel requests can't get past the limits.
+  const saved = await pool.query(
+    `INSERT INTO password_reset_codes AS r (user_id, code_hash, expires_at)
+     VALUES ($1, $2, NOW() + make_interval(mins => $3::INT))
+     ON CONFLICT (user_id) DO UPDATE SET
+       code_hash = EXCLUDED.code_hash,
+       expires_at = EXCLUDED.expires_at,
+       attempts = 0,
+       last_sent_at = NOW(),
+       send_count = CASE
+         WHEN r.window_started_at < NOW() - INTERVAL '1 hour' THEN 1
+         ELSE r.send_count + 1
+       END,
+       window_started_at = CASE
+         WHEN r.window_started_at < NOW() - INTERVAL '1 hour' THEN NOW()
+         ELSE r.window_started_at
+       END
+     WHERE r.last_sent_at < NOW() - make_interval(secs => $4::INT)
+       AND (r.send_count < $5 OR r.window_started_at < NOW() - INTERVAL '1 hour')
+     RETURNING user_id`,
+    [
+      user.id,
+      hashResetCode(user.id, code),
+      RESET_CODE_MINUTES,
+      RESET_RESEND_SECONDS,
+      RESET_MAX_SENDS_PER_HOUR,
+    ],
+  );
+
+  if (saved.rowCount === 0) {
+    return;
+  }
+
+  await sendPasswordResetEmail({
+    code,
+    minutes: RESET_CODE_MINUTES,
+    to: user.email,
+  });
+}
+
+router.post("/forgot-password", authWriteLimiter, (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+
+  if (!isValidEmail(email)) {
+    return sendError(res, 400, "Enter a valid email address", {
+      message: "Enter a valid email address",
+    });
+  }
+
+  if (!isEmailConfigured()) {
+    return sendError(res, 503, "Password reset is not available right now.", {
+      message: "Password reset is not available right now.",
+    });
+  }
+
+  // Answer before looking the account up: neither the reply nor its timing
+  // tells anyone whether the email has an account.
+  issueResetCode(email).catch((error) => {
+    console.error("auth/forgot-password failed", buildErrorLog(error));
+  });
+
+  return sendSuccess(res, 200, {}, { message: RESET_SENT_MESSAGE });
+});
+
+router.post("/reset-password", authWriteLimiter, async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  const code = String(req.body?.code || "").replace(/\s/g, "");
+  const password = String(req.body?.password || "");
+
+  if (!hasMinPasswordLength(password)) {
+    return sendError(res, 400, "Password must be at least 6 characters", {
+      message: "Password must be at least 6 characters",
+    });
+  }
+
+  const invalid = () =>
+    sendError(res, 400, RESET_INVALID_MESSAGE, {
+      message: RESET_INVALID_MESSAGE,
+    });
+
+  if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+    return invalid();
+  }
+
+  try {
+    // Count the attempt first, atomically, so guesses can't run in parallel
+    // past the limit.
+    const attempt = await pool.query(
+      `UPDATE password_reset_codes r
+       SET attempts = r.attempts + 1
+       FROM users u
+       WHERE u.id = r.user_id
+         AND LOWER(u.email) = $1
+         AND r.expires_at > NOW()
+         AND r.attempts < $2
+       RETURNING r.user_id, r.code_hash`,
+      [email, RESET_MAX_ATTEMPTS],
+    );
+    const row = attempt.rows[0];
+
+    if (
+      !row ||
+      !crypto.timingSafeEqual(
+        Buffer.from(row.code_hash, "hex"),
+        Buffer.from(hashResetCode(row.user_id, code), "hex"),
+      )
+    ) {
+      return invalid();
+    }
+
+    const passwordHash = await bcrypt.hash(password, AUTH_BCRYPT_ROUNDS);
+    // Uses up the code and sets the password together: a code works once.
+    const updated = await pool.query(
+      `WITH used AS (
+         UPDATE password_reset_codes
+         SET expires_at = NOW()
+         WHERE user_id = $1 AND code_hash = $2 AND expires_at > NOW()
+         RETURNING user_id
+       )
+       UPDATE users
+       SET password_hash = $3, password_changed_at = NOW()
+       WHERE id IN (SELECT user_id FROM used)
+       RETURNING id`,
+      [row.user_id, row.code_hash, passwordHash],
+    );
+
+    if (updated.rowCount === 0) {
+      return invalid();
+    }
+
+    disconnectUserSockets(row.user_id);
+
+    return sendSuccess(
+      res,
+      200,
+      {},
+      { message: "Password changed. Log in with your new password." },
+    );
+  } catch (error) {
+    console.error("auth/reset-password failed", buildErrorLog(error));
+    return sendError(res, 500, "Could not reset your password.", {
+      message: "Could not reset your password. Please try again.",
+    });
+  }
+});
+
+// --- Delete account ---------------------------------------------------------
+
+// Photos live in a folder per user. Only that folder is cleaned: image ids
+// saved on products come from the client, so they can't be trusted here.
+async function deleteUploadedImages(userId) {
+  if (!cloudinary.config().api_key) {
+    return;
+  }
+
+  await cloudinary.api.delete_resources_by_prefix(`neara/users/${userId}/`);
+}
+
+router.post(
+  "/me/delete",
+  authWriteLimiter,
+  authMiddleware,
+  async (req, res) => {
+    const userId = Number(req.user?.id);
+    const password = String(req.body?.password || "");
+
+    if (!password) {
+      return sendError(
+        res,
+        400,
+        "Enter your password to delete your account.",
+        {
+          message: "Enter your password to delete your account.",
+        },
+      );
+    }
+
+    let client;
+    let transactionOpen = false;
+
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      transactionOpen = true;
+
+      const { rows } = await client.query(
+        `SELECT password_hash, is_admin FROM users WHERE id = $1 FOR UPDATE`,
+        [userId],
+      );
+
+      if (
+        !rows[0] ||
+        !(await bcrypt.compare(password, rows[0].password_hash))
+      ) {
+        return sendError(res, 403, "Password is incorrect", {
+          message: "Password is incorrect",
+        });
+      }
+
+      if (rows[0].is_admin) {
+        // Lock every admin row so two admins can't remove each other at once.
+        const admins = await client.query(
+          `SELECT id FROM users WHERE is_admin = TRUE ORDER BY id FOR UPDATE`,
+        );
+
+        if (admins.rowCount <= 1) {
+          return sendError(res, 409, "This is the only admin account.", {
+            message:
+              "This is the only admin account. Make someone else an admin first.",
+          });
+        }
+      }
+
+      // Stores go first (their products and chats follow); everything else the
+      // account owns is removed by the database with the user row.
+      await client.query(`DELETE FROM stores WHERE owner_id = $1`, [userId]);
+      await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
+      await client.query("COMMIT");
+      transactionOpen = false;
+
+      invalidatePublicReadCaches();
+      disconnectUserSockets(userId);
+      deleteUploadedImages(userId).catch((error) => {
+        console.error("account image cleanup failed", buildErrorLog(error));
+      });
+
+      return sendSuccess(
+        res,
+        200,
+        {},
+        { message: "Your account has been deleted." },
+      );
+    } catch (error) {
+      console.error("auth/me/delete failed", buildErrorLog(error));
+      return sendError(res, 500, "Could not delete your account.", {
+        message: "Could not delete your account. Please try again.",
+      });
+    } finally {
+      if (transactionOpen) {
+        await client.query("ROLLBACK").catch(() => {});
+      }
+      client?.release();
+    }
+  },
+);
 
 module.exports = router;
 module.exports.handleCurrentUserRequest = handleCurrentUserRequest;

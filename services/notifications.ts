@@ -11,6 +11,7 @@ import { Platform } from "react-native";
 
 import {
     registerPushTokenWithBackend,
+    unregisterPushTokenWithBackend,
     type PushPlatform,
 } from "@/services/notifications-api";
 
@@ -418,4 +419,24 @@ export function disposeNotificationLifecycle() {
   pendingNotificationResponse = null;
   lastHandledNotificationResponseId = null;
   activePushRegistrationContext = null;
+}
+
+/**
+ * On log out, stop this phone receiving the account's notifications (chat
+ * previews would otherwise keep appearing on it).
+ */
+export async function unregisterPushTokenForLogout(params: {
+  authToken: string;
+  userId: string;
+}) {
+  const prefix = `${params.userId}:`;
+  const registrationKey = lastSuccessfulRegistrationKey;
+  resetPushTokenRegistrationState();
+
+  if (registrationKey?.startsWith(prefix)) {
+    await unregisterPushTokenWithBackend(
+      params.authToken,
+      registrationKey.slice(prefix.length),
+    ).catch(() => undefined);
+  }
 }

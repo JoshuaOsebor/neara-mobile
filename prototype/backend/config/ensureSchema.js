@@ -139,6 +139,19 @@ async function ensureSchema() {
       );
     `);
 
+    // One live reset code per account; only a keyed hash is stored.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS password_reset_codes (
+        user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL,
+        attempts INT NOT NULL DEFAULT 0,
+        send_count INT NOT NULL DEFAULT 1,
+        window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL
+      );
+    `);
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS subscriptions (
         id SERIAL PRIMARY KEY,

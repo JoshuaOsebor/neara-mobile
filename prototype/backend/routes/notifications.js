@@ -77,6 +77,20 @@ router.post("/register-token", authMiddleware, async (req, res) => {
   }
 });
 
+// Logging out: stop sending this account's notifications to this phone.
+router.post("/unregister-token", authMiddleware, async (req, res) => {
+  try {
+    await pool.query(
+      `DELETE FROM push_tokens WHERE user_id = $1 AND token = $2`,
+      [Number(req.user.id), String(req.body?.token || "").trim()],
+    );
+    return sendSuccess(res, 200, {});
+  } catch (error) {
+    logRouteFailure(req, "notifications/unregister-token", 500, error);
+    return sendError(res, 500, "Could not turn off notifications.");
+  }
+});
+
 router.post("/test", authMiddleware, async (req, res) => {
   const userId = Number(req.user?.id);
   const routeLabel = "notifications/test";

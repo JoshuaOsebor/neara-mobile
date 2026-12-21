@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -19,6 +20,7 @@ import { ScreenCard } from "@/components/ui/screen-card";
 import { theme } from "@/constants/theme";
 import {
   buildSessionPatchFromAuthUser,
+  deleteAccountWithBackend,
   updateCurrentUserWithBackend,
 } from "@/services/auth-api";
 import {
@@ -26,6 +28,8 @@ import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
+import { showFlashFeedback } from "@/services/flash-feedback";
+import { unregisterPushTokenForLogout } from "@/services/notifications";
 import {
   createThemedStyles,
   setColorModePreference,
@@ -34,7 +38,7 @@ import {
   type ColorModePreference,
 } from "@/constants/color-mode";
 
-type EditingField = "email" | "name" | "phone" | "password" | null;
+type EditingField = "email" | "name" | "phone" | "password" | "delete" | null;
 
 const APPEARANCE_OPTIONS: { label: string; value: ColorModePreference }[] = [
   { label: "Auto", value: "system" },
@@ -57,6 +61,8 @@ export default function SettingsScreen() {
     type: "error" | "success";
   } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [isDeleting, setIsDeleting] = useState(false);
   const colorModePreference = useColorModePreference();
 
   const trimmedEmail = settingsEmail.trim().toLowerCase();
@@ -147,8 +153,60 @@ export default function SettingsScreen() {
   };
 
   const handleLogout = async () => {
+    const { authToken, id: userId } = session;
+
+    if (authToken) {
+      // Don't make logging out wait for the network.
+      void unregisterPushTokenForLogout({ authToken, userId });
+    }
+
     await resetMobileSession();
     router.replace("/login");
+  };
+
+  const deleteAccount = async () => {
+    if (!session.authToken || isDeleting) {
+      return;
+    }
+
+    setIsDeleting(true);
+    setSettingsNotice(null);
+    const result = await deleteAccountWithBackend(
+      session.authToken,
+      deletePassword,
+    );
+    setIsDeleting(false);
+
+    if (!result.ok) {
+      showNotice(result.error, "error");
+      return;
+    }
+
+    await resetMobileSession();
+    showFlashFeedback(result.message || "Your account has been deleted.");
+    router.replace("/login");
+  };
+
+  const confirmDeleteAccount = () => {
+    if (!deletePassword) {
+      showNotice("Enter your password to delete your account.", "error");
+      return;
+    }
+
+    Alert.alert(
+      "Delete your account?",
+      session.isStoreOwner
+        ? "Your account, store, products and chats will be deleted for good. Any paid time left is lost."
+        : "Your account, saved stores and chats will be deleted for good. Any paid time left is lost.",
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          onPress: () => void deleteAccount(),
+          style: "destructive",
+          text: "Delete account",
+        },
+      ],
+    );
   };
 
   if (!session.isAuthenticated) {
@@ -441,6 +499,60 @@ export default function SettingsScreen() {
                     />
                     <Text style={styles.logoutText}>Log out</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setDeletePassword("");
+                      setEditingField((current) =>
+                        current === "delete" ? null : "delete",
+                      );
+                    }}
+                    style={styles.logoutRow}
+                  >
+                    <Ionicons
+                      color={tc("#F87171", "text")}
+                      name="trash-outline"
+                      size={16}
+                      style={styles.logoutIcon}
+                    />
+                    <Text style={styles.deleteText}>Delete account</Text>
+                  </TouchableOpacity>
+                  {editingField === "delete" ? (
+                    <View style={styles.inlineFieldWrap}>
+                      <Text style={styles.fieldHint}>
+                        This permanently deletes your account
+                        {session.isStoreOwner
+                          ? ", store, products and chats"
+                          : ", saved stores and chats"}
+                        . It can&apos;t be undone.
+                      </Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        autoComplete="current-password"
+                        onChangeText={setDeletePassword}
+                        placeholder="Your password"
+                        placeholderTextColor={tc("#7F8EAD")}
+                        secureTextEntry
+                        selectionColor={tc(theme.colors.accent)}
+                        style={[styles.textField, styles.stackedField]}
+                        textContentType="password"
+                        value={deletePassword}
+                      />
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        disabled={isDeleting}
+                        onPress={confirmDeleteAccount}
+                        style={[
+                          styles.deleteButton,
+                          isDeleting && styles.saveButtonDisabled,
+                        ]}
+                      >
+                        <Text style={styles.deleteButtonText}>
+                          {isDeleting ? "Deleting..." : "Delete my account"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
                 </View>
 
                 {settingsNotice ? (
@@ -655,6 +767,24 @@ const styles = createThemedStyles({
     fontWeight: "500",
     paddingVertical: 16,
   },
+  deleteText: {
+    color: "#F87171",
+    fontSize: 14,
+    fontWeight: "500",
+    paddingVertical: 16,
+  },
+  deleteButton: {
+    alignItems: "center",
+    backgroundColor: "#DC2626",
+    borderRadius: 16,
+    marginTop: 12,
+    paddingVertical: 14,
+  },
+  deleteButtonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+  },
   notice: {
     backgroundColor: "rgba(16, 185, 129, 0.12)",
     borderColor: "rgba(16, 185, 129, 0.18)",
@@ -715,5 +845,5 @@ const styles = createThemedStyles({
     fontWeight: "700",
   },
 }, {
-  keepColor: ["appearanceOptionTextSelected"],
+  keepColor: ["appearanceOptionTextSelected", "deleteButtonText"],
 });

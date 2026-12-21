@@ -339,6 +339,48 @@ export async function loginWithBackend(payload: {
   };
 }
 
+/** Emails a 6-digit reset code (if the address has an account). */
+export async function requestPasswordResetCode(email: string) {
+  const result = await requestMobileApi<AuthResponse>("/auth/forgot-password", {
+    body: { email },
+    method: "POST",
+  });
+
+  return result.ok
+    ? { message: unwrapAuthMessage(result.data), ok: true as const }
+    : { error: result.error, ok: false as const };
+}
+
+export async function resetPasswordWithCode(payload: {
+  code: string;
+  email: string;
+  password: string;
+}) {
+  const result = await requestMobileApi<AuthResponse>("/auth/reset-password", {
+    body: payload,
+    method: "POST",
+  });
+
+  return result.ok
+    ? { message: unwrapAuthMessage(result.data), ok: true as const }
+    : { error: result.error, ok: false as const };
+}
+
+export async function deleteAccountWithBackend(
+  token: string,
+  password: string,
+) {
+  const result = await requestMobileApi<AuthResponse>("/auth/me/delete", {
+    body: { password },
+    method: "POST",
+    token,
+  });
+
+  return result.ok
+    ? { message: unwrapAuthMessage(result.data), ok: true as const }
+    : { error: result.error, ok: false as const };
+}
+
 export async function signupWithBackend(payload: {
   email: string;
   name: string;
@@ -702,13 +744,6 @@ export async function verifyStoreSubscriptionWithBackend(
     requiresStoreSetup: result.data?.requires_store_setup ?? false,
     store: result.data?.store,
   };
-}
-
-export async function renewStoreSubscriptionWithBackend(
-  token: string,
-  reference: string,
-) {
-  return verifyStoreSubscriptionWithBackend(token, reference);
 }
 
 export async function refreshMobileSessionFromBackend(options?: {

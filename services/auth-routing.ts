@@ -1,6 +1,7 @@
 import type { Href } from "expo-router";
 
 const AUTH_ROUTE_KEYS = new Set([
+  "auth/forgot-password",
   "auth/login",
   "auth/signup",
   "login",
@@ -96,7 +97,8 @@ export function sanitizeReturnTo(returnTo?: string | null) {
     return null;
   }
 
-  if (normalized === "/login" || normalized === "/signup") {
+  // Never send someone who just signed in back to a sign-in screen.
+  if (/^\/(auth(\/|$)|login|signup)/.test(normalized)) {
     return null;
   }
 

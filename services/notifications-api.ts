@@ -61,37 +61,13 @@ export async function registerPushTokenWithBackend(
   };
 }
 
-export async function sendTestPushNotificationWithBackend(authToken: string) {
-  const result = await requestMobileApi<{
-    data?: {
-      attempted_count?: number;
-      delivered_count?: number;
-      invalidated_count?: number;
-      message?: string;
-    };
-    message?: string;
-  }>("/notifications/test", {
+export async function unregisterPushTokenWithBackend(
+  authToken: string,
+  token: string,
+) {
+  return requestMobileApi("/notifications/unregister-token", {
+    body: { token },
     method: "POST",
     token: authToken,
   });
-
-  if (!result.ok) {
-    return {
-      error: result.error,
-      ok: false as const,
-      status: result.status,
-    };
-  }
-
-  return {
-    attemptedCount: Number(result.data?.data?.attempted_count ?? 0),
-    deliveredCount: Number(result.data?.data?.delivered_count ?? 0),
-    invalidatedCount: Number(result.data?.data?.invalidated_count ?? 0),
-    message:
-      result.data?.data?.message ??
-      result.data?.message ??
-      "Test notification sent.",
-    ok: true as const,
-    status: result.status,
-  };
 }

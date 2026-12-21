@@ -442,6 +442,18 @@ export function AuthScreen({
                     {errors.password ? (
                       <Text style={styles.errorText}>{errors.password}</Text>
                     ) : null}
+                    <Text
+                      accessibilityRole="link"
+                      onPress={() =>
+                        router.push({
+                          params: { email: email.trim() },
+                          pathname: "/auth/forgot-password",
+                        })
+                      }
+                      style={styles.forgotLink}
+                    >
+                      Forgot password?
+                    </Text>
                   </View>
 
                   {notice ? (
@@ -741,6 +753,13 @@ const styles = createThemedStyles({
     fontSize: 14,
     textAlign: "center",
     lineHeight: 22,
+  },
+  forgotLink: {
+    alignSelf: "flex-end",
+    color: theme.colors.accentStrong,
+    fontSize: 13,
+    fontWeight: "700",
+    paddingVertical: 6,
   },
   footerLink: {
     color: theme.colors.accentStrong,

@@ -225,7 +225,17 @@ function emitChatMessageEvent({
   }
 }
 
+/** Closes every live chat connection of an account (reset or deleted). */
+function disconnectUserSockets(userId) {
+  const id = toInteger(userId);
+
+  if (io && id) {
+    io.in(`user:${id}`).disconnectSockets(true);
+  }
+}
+
 module.exports = {
+  disconnectUserSockets,
   emitChatMessageEvent,
   getSocketServer,
   initSocketServer,

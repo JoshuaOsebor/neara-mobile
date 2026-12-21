@@ -95,6 +95,13 @@ module.exports = {
     ),
     webhookSecret: readEnv("PAYMENT_WEBHOOK_SECRET"),
   },
+  email: {
+    // Brevo (https://brevo.com) API key and a sender address verified there.
+    // Unset = "Forgot password" reports that it is unavailable.
+    apiKey: readEnv("BREVO_API_KEY"),
+    fromAddress: readEnv("EMAIL_FROM"),
+    fromName: readEnv("EMAIL_FROM_NAME", "Neara"),
+  },
   notifications: {
     // Shared secret a scheduler (e.g. cron-job.org or a Render cron job)
     // sends to run the timed reminders. Unset = scheduled reminders disabled.
