@@ -20,11 +20,14 @@ Every item below says where the problem was, what was wrong, and what happened t
 | C2 | `prototype/backend/seed.js`, seed data | 20 seeded store-owner accounts (`@lagos.neara.test`) all share a password that is published in this public repo. Anyone can log in as those stores and edit them. | **Open.** Decide whether to give them random passwords or delete them. |
 | C3 | `services/socket-server.js` | Live chat privacy leak. Every customer who had chatted with a store joined that store's room, so they received **every other customer's private messages** to that store in real time. | **Fixed.** Only the store's owner joins the store room. The socket also re-checks that the login is still valid. Tested: another customer receives nothing. |
 | C4 | `routes/upload.routes.js` | Image upload had no login check. Anyone on the internet could upload files to the Cloudinary account. | **Fixed.** Login is required, uploads are limited to 60 per 10 minutes per user, and each user's files go in their own folder. The app now sends the login token with uploads (`app/store/edit.tsx`, `app/store/products/add.tsx`); without that, photo uploads would have broken. |
-| C5 | `routes/stores.js` `POST /stores` | Anyone signed in could create an **active store for a month without paying**. | **Fixed.** Only admins can create stores directly. Owners get a store through payment. The app never used this route, so nothing breaks. |
+| C5 | `routes/stores.js` `POST /stores`, `routes/auth.js` `POST /auth/register-owner` | Two ways to create an **active store for a month without paying**. The second one needed no login at all, and an earlier version of this audit missed it. | **Fixed.** Direct creation is admin only and `register-owner` is switched off (410). Owners get a store through payment. |
 | C6 | `routes/payments.js` (both "start checkout" routes) | **Double charging was possible.** Every tap on Pay created a brand-new Paystack checkout. Someone who paid, closed the browser and tapped again could pay twice. Several fast taps could open several checkouts. | **Fixed.** Before creating a checkout, the server checks the user's unfinished checkouts from the last 30 minutes with Paystack. If one was paid, it is confirmed instead (Pro switches on, or the store is confirmed). If one is unpaid, the **same** link is reused. Requests from the same user are handled one at a time. Tested: 5 simultaneous taps create 1 checkout, and an already-paid checkout is never charged again. |
 | C7 | `routes/payments.js` store activation | If Paystack's webhook confirmed a **new** owner's payment before the app did, the payment was marked paid but **no store was ever created**. The owner paid and got nothing. | **Fixed.** The store is created by whichever confirms first (webhook or app), never twice. The setup screen is shown until the store has an address. Tested. |
 | C8 | `routes/payments.js` webhook | The webhook checked signatures against `PAYSTACK_WEBHOOK_SECRET`, but Paystack signs with the **secret key**. If that variable isn't set on Render, every webhook was rejected and payments only completed when the app confirmed them. | **Fixed.** It falls back to `PAYSTACK_SECRET_KEY`. Tested: forged signatures are rejected, real ones accepted, and duplicates are ignored. |
 | C9 | `services/mobile-session.ts` | The login token was also saved in plain, unencrypted storage on the phone. | **Fixed.** It is stored only in the iOS Keychain (SecureStore), and old plain copies are migrated and removed. |
+| C10 | `routes/payments.js` `POST /payments/store-subscriptions/renew` | **One payment could renew a store forever.** The route added a month every time it was called with the same paid reference. Reproduced locally: 1 payment gave 3 extra months. | **Fixed.** Route removed (the app never used it). Tested: confirming a used payment adds nothing. |
+| C11 | `services/product-api.ts`, `app/store/edit.tsx`, `app/store/products/add.tsx` | **After the SDK 58 upgrade, every photo upload and CSV import would fail on the phone.** Expo's new `fetch` rejects React Native's `{ uri }` form parts. | **Fixed.** `services/upload-file.ts` sends the file's bytes. Tested with Expo's own conversion code against the local server. Still to confirm on a real iPhone. |
+| C12 | `app/chat/[storeId].tsx` | **Sending a chat message wiped "store owner" and "admin" from the login on the phone**, so an owner who replied to a customer was sent to the "Start your store" payment page. | **Fixed.** Only Pro status and the message count are updated. Tested. |
 
 ## Important
 
@@ -44,7 +47,18 @@ Every item below says where the problem was, what was wrong, and what happened t
 | I12 | `prototype/backend/package-lock.json` | 10 known vulnerabilities in backend packages, 1 critical (`proxy-addr`) and 6 high, including `multer`, `socket.io-parser` and `ws`. | **Fixed.** 0 remaining. All tests pass on the new versions. |
 | I13 | `app/business/store-mode.tsx` | The Basic Store plan says customers can message you, but an owner can't read or reply without also buying Neara Pro. | **Fixed (wording).** The plan now says replying needs Neara Pro. Whether a store plan should include chat is a pricing decision for the owner. |
 | I14 | `app/(tabs)/profile.tsx` | The "Refreshing…" card's styles were mangled (no padding, broken subtext style). | **Fixed.** |
-| I15 | Whole app | Light mode requested. | **Done.** Follows the phone setting by default, with a switch in the drawer and in Settings. Text turns dark on light backgrounds, the map turns light, and the Neara logo replaces the "N". |
+| I15 | Whole app | Light mode requested. | **Done.** Dark on a fresh install, with a switch in the drawer and in Settings. Text turns dark on light backgrounds, the map turns light, and the Neara logo replaces the "N". |
+| I16 | `routes/auth.js`, `app/auth/forgot-password.tsx` | No way back in after forgetting a password. | **Added.** A 6-digit code by email: 15 minutes, 5 tries, single use, 5 emails an hour, and the same reply whether or not the account exists. All other phones are signed out. Needs `BREVO_API_KEY` and `EMAIL_FROM` on Render; until then it says it isn't available. |
+| I17 | `routes/auth.js`, `app/account/settings.tsx` | No way to delete an account (required by the App Store). | **Added.** Needs the password and a confirmation. Removes the account, store, products, chats, payment records and uploaded photos. The only admin can't delete themselves. |
+| I18 | `services/notifications.ts` | After logging out, the phone kept getting the old account's notifications. | **Fixed.** |
+| I19 | `routes/admin.js` `GET /admin/chats` | Admin accounts could read the latest private message of every chat. Nothing in the app used it. | **Fixed.** Removed. |
+| I20 | `routes/chats.js` | Messages sent at the same instant could pass the 2-message free limit; no limit on flooding; suspended stores could still be messaged; notifications to owners named their own store instead of the customer. | **Fixed.** Tested: 8 at once lets 2 through; 30 a minute per account. |
+| I21 | Seed scripts | Running one with the live settings would reset store accounts to a published password. | **Fixed.** They refuse any database that isn't local. |
+| I22 | `app/store/[id].tsx`, `app/chat/[storeId].tsx` | Every store said "Open now", and every chat "Online" or "Responds fast", with no data behind it. | **Fixed.** Removed. |
+| I23 | `app/store/[id].tsx` | One tap deleted a product with no question. | **Fixed.** Asks first. |
+| I24 | `services/location.ts`, `app/(tabs)/search.tsx` | Distance filters showed nothing once the location was over 2 minutes old. | **Fixed.** Fetches it again, or says location is off. |
+| I25 | Admin | Admins can now send notifications, and reminders can run on a timer (`CRON_SECRET` needed on Render). | **Added.** |
+| I26 | `server.js`, all id routes | The public health page showed server internals; malformed ids and requests gave a 500; emails were written to the logs; no security headers. | **Fixed.** |
 
 ## Minor
 
@@ -84,6 +98,10 @@ Every item below says where the problem was, what was wrong, and what happened t
 | Double payment: simultaneous taps, reuse, already paid (Pro and store), 30-minute window | 6/6 pass |
 | New store setup: webhook first, app second, no duplicate store, setup until address | 5/5 pass |
 | Unread: counts, clearing on open, both sides | pass |
+| Security between accounts: 43 private routes with no, unsigned and forged logins; other people's stores, products, chats and payments; replayed payments; hidden stores; odd input; password guessing | 37/37 pass |
+| Forgot password, delete account, logout | 24/24 pass |
+| Notifications and reminders | 12/12 pass |
+| Click-through in the web build: search, filters, save, chat, free limit, add/delete product, edit store, CSV import, owner reply, delete account, themes, logout, admin pages | pass |
 | TypeScript / `expo-doctor` / iOS bundle build | 0 errors / 20 of 20 / builds |
 
 Not tested end to end: a real Paystack checkout. That needs Paystack **test** keys (`sk_test_…`); live keys were never used.
@@ -100,6 +118,8 @@ Not tested end to end: a real Paystack checkout. That needs Paystack **test** ke
 
 1. **Revoke the Cloudinary key** (C1) and put the new one on Render.
 2. **Decide on the 20 seed store accounts** (C2).
-3. **Deploy the backend** from this branch to Render. Nothing in C3–C8 or I1–I6 is live until then. The first start adds the `password_changed_at` column to the live database (additive and safe). Also confirm that `PAYSTACK_SECRET_KEY` is set on Render, and that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
+3. **Deploy the backend** from this branch to Render. Nothing in C3–C8 or I1–I6 is live until then. The first start adds the `password_changed_at` column and a `password_reset_codes` table to the live database (nothing existing is changed). Also confirm that `PAYSTACK_SECRET_KEY` is set on Render, and that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
 4. **Push and merge** this branch when happy.
 5. Optionally, provide Paystack **test** keys so a full checkout can be tested.
+6. **Forgot password**: create a free Brevo account, verify a sender, then set `BREVO_API_KEY` and `EMAIL_FROM` on Render.
+7. **Timed reminders**: set `CRON_SECRET` on Render and have an hourly timer call `POST /notifications/cron/run` with the header `x-cron-secret`.
