@@ -3,7 +3,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
-  ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -19,7 +18,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   UIManager,
   View,
@@ -49,7 +47,6 @@ import {
   unsaveStore,
   useSavedStores,
 } from "@/services/saved-stores";
-import { updateStoreWithBackend } from "@/services/store-api";
 import {
   loadStoreProductsRecord,
   loadStoreRecord,
@@ -217,46 +214,16 @@ function InfoRow({
   label,
   value,
   hint,
-  isEditable = false,
-  isEditing = false,
-  onChangeText,
   onPress,
   pressable = false,
-  children,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   value: string;
   hint?: string;
-  isEditable?: boolean;
-  isEditing?: boolean;
-  onChangeText?: (text: string) => void;
   onPress?: () => void;
   pressable?: boolean;
-  children?: ReactNode;
 }) {
-  if (isEditing && isEditable) {
-    return (
-      <View style={styles.infoRow}>
-        <View style={styles.infoIconWrap}>
-          <Ionicons color={tc(theme.colors.text)} name={icon} size={18} />
-        </View>
-        <View style={styles.infoContent}>
-          <Text style={styles.infoLabel}>{label}</Text>
-          {children || (
-            <TextInput
-              style={styles.infoEditInput}
-              placeholderTextColor={tc("#7F8EAD")}
-              placeholder="Enter value"
-              value={value}
-              onChangeText={onChangeText}
-            />
-          )}
-        </View>
-      </View>
-    );
-  }
-
   const rowContent = (
     <>
       <View style={styles.infoIconWrap}>
@@ -488,11 +455,6 @@ export default function StoreScreen() {
   const [saved, setSaved] = useState(false);
   const [remoteStore, setRemoteStore] = useState<StoreData | null>(null);
   const [remoteProducts, setRemoteProducts] = useState<ProductGroup[]>([]);
-  const [isEditingInfo, setIsEditingInfo] = useState(false);
-  const [isSavingInfo, setIsSavingInfo] = useState(false);
-  const [editAddress, setEditAddress] = useState("");
-  const [editDelivery, setEditDelivery] = useState(false);
-  const [editContact, setEditContact] = useState("");
   const savedStores = useSavedStores();
   const routeStoreId = Array.isArray(id) ? id[0] || "" : id || "";
   const storeId = routeStoreId;
@@ -989,58 +951,6 @@ export default function StoreScreen() {
     }
   };
 
-  const handleSaveStoreInfo = async () => {
-    if (!session.authToken || !storeId || isSavingInfo) {
-      return;
-    }
-
-    setIsSavingInfo(true);
-    setOwnerNotice("");
-
-    try {
-      const result = await updateStoreWithBackend(
-        session.authToken,
-        String(storeId),
-        {
-          address: editAddress.trim(),
-          delivery_available: editDelivery,
-          phone_number: editContact.trim(),
-        },
-      );
-
-      if (!result.ok || !result.store) {
-        setOwnerNotice(
-          result.error || "We couldn't save your store details right now.",
-        );
-        return;
-      }
-
-      setRemoteStore((current) =>
-        current
-          ? {
-              ...current,
-              address: result.store?.address || editAddress.trim(),
-              deliveryAvailable: Boolean(result.store?.delivery_available),
-              phoneNumber: result.store?.phone_number || editContact.trim(),
-            }
-          : current,
-      );
-      setOwnerNotice(result.message || "Your store details are updated.");
-      setIsEditingInfo(false);
-    } catch (error) {
-      setOwnerNotice(toFriendlyNetworkError(error));
-    } finally {
-      setIsSavingInfo(false);
-    }
-  };
-
-  const handleOpenProductImage = (imageUrl: string, imageIndex: number) => {
-    // This will be called from ProductCard when an image is tapped
-    // We don't use imageUrl anymore, but we need it for the callback signature
-    // The actual images are passed through the state
-    setExpandedImageIndex(imageIndex);
-  };
-
   useEffect(() => {
     const numericStoreId = Number.parseInt(String(storeId), 10);
 
@@ -1089,19 +999,6 @@ export default function StoreScreen() {
     filteredProducts,
     resolvedStore.heroImage,
     resolvedStore.photos,
-  ]);
-
-  useEffect(() => {
-    if (isEditingInfo) {
-      setEditAddress(resolvedStore.address);
-      setEditDelivery(resolvedStore.deliveryAvailable);
-      setEditContact(resolvedStore.phoneNumber);
-    }
-  }, [
-    isEditingInfo,
-    resolvedStore.address,
-    resolvedStore.deliveryAvailable,
-    resolvedStore.phoneNumber,
   ]);
 
   return (
@@ -1683,98 +1580,25 @@ export default function StoreScreen() {
               <InfoRow
                 icon="location-outline"
                 label="Address"
-                value={
-                  isEditingInfo
-                    ? editAddress
-                    : resolvedStore.address || "Not available"
-                }
-                isEditable={isOwnerViewingStore}
-                isEditing={isEditingInfo}
-                onChangeText={setEditAddress}
+                value={resolvedStore.address || "Not available"}
               />
               <InfoRow
                 icon="bicycle-outline"
                 label="Delivery"
-                value={
-                  isEditingInfo
-                    ? editDelivery
-                      ? "Yes"
-                      : "No"
-                    : resolvedStore.deliveryAvailable
-                      ? "Yes"
-                      : "No"
-                }
+                value={resolvedStore.deliveryAvailable ? "Yes" : "No"}
                 hint={
-                  isEditingInfo
-                    ? editDelivery
-                      ? "Delivery available"
-                      : "Pickup only"
-                    : resolvedStore.deliveryAvailable
-                      ? "Delivery available"
-                      : "Pickup only"
+                  resolvedStore.deliveryAvailable
+                    ? "Delivery available"
+                    : "Pickup only"
                 }
-                isEditable={isOwnerViewingStore}
-                isEditing={isEditingInfo}
-              >
-                {isEditingInfo && (
-                  <View style={styles.infoDeliveryPickerWrap}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={() => setEditDelivery(!editDelivery)}
-                      style={[
-                        styles.infoDeliveryOption,
-                        editDelivery && styles.infoDeliveryOptionActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.infoDeliveryOptionText,
-                          editDelivery && styles.infoDeliveryOptionTextActive,
-                        ]}
-                      >
-                        Yes
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={() => setEditDelivery(false)}
-                      style={[
-                        styles.infoDeliveryOption,
-                        !editDelivery && styles.infoDeliveryOptionActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.infoDeliveryOptionText,
-                          !editDelivery && styles.infoDeliveryOptionTextActive,
-                        ]}
-                      >
-                        No
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </InfoRow>
+              />
               <InfoRow
                 icon="call-outline"
                 label="Contact"
-                value={
-                  isEditingInfo
-                    ? editContact
-                    : resolvedStore.phoneNumber || "Not available"
-                }
-                hint={
-                  !isEditingInfo && resolvedStore.phoneNumber
-                    ? "Tap to call"
-                    : undefined
-                }
-                isEditable={isOwnerViewingStore}
-                isEditing={isEditingInfo}
-                onChangeText={setEditContact}
-                onPress={
-                  !isEditingInfo ? () => void handleCallStore() : undefined
-                }
-                pressable={!isEditingInfo && Boolean(resolvedStore.phoneNumber)}
+                value={resolvedStore.phoneNumber || "Not available"}
+                hint={resolvedStore.phoneNumber ? "Tap to call" : undefined}
+                onPress={() => void handleCallStore()}
+                pressable={Boolean(resolvedStore.phoneNumber)}
               />
             </View>
           </View>
@@ -2528,19 +2352,6 @@ const styles = createThemedStyles({
     letterSpacing: 1.6,
     textTransform: "uppercase",
   },
-  infoEditToggle: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "rgba(74,136,255,0.2)",
-    backgroundColor: "rgba(74,136,255,0.1)",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  infoEditToggleText: {
-    color: "#E2EBFF",
-    fontSize: 11,
-    fontWeight: "700",
-  },
   infoRow: {
     flexDirection: "row",
     gap: 12,
@@ -2576,43 +2387,6 @@ const styles = createThemedStyles({
     fontWeight: "700",
     textTransform: "uppercase",
     letterSpacing: 1,
-  },
-  infoEditInput: {
-    color: theme.colors.text,
-    fontSize: 14,
-    fontWeight: "500",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "rgba(74,136,255,0.3)",
-    backgroundColor: "rgba(74,136,255,0.08)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  infoDeliveryPickerWrap: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  infoDeliveryOption: {
-    flex: 1,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
-    backgroundColor: "rgba(255,255,255,0.05)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: "center",
-  },
-  infoDeliveryOptionActive: {
-    borderColor: "rgba(74,136,255,0.4)",
-    backgroundColor: "rgba(74,136,255,0.15)",
-  },
-  infoDeliveryOptionText: {
-    color: "#B8C2D9",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  infoDeliveryOptionTextActive: {
-    color: "#E2EBFF",
   },
   infoValue: {
     color: "#F5F7FB",

@@ -120,16 +120,6 @@ type UpdateStoreResponse = {
   store?: BackendStore;
 };
 
-type CreateStoreResponse = {
-  message?: string;
-  store?: BackendStore & {
-    description?: string | null;
-    header_images?: string[] | null;
-    state?: string | null;
-    country?: string | null;
-  };
-};
-
 type StoreFullResponse = {
   products?: {
     category?: string | null;
@@ -375,54 +365,6 @@ export async function fetchStoresNearby(location?: {
   } finally {
     inflightStoreRequests.delete(requestKey);
   }
-}
-
-export async function createStoreWithBackend(
-  token: string,
-  payload: {
-    address: string;
-    category: string;
-    country?: string;
-    delivery_available?: boolean;
-    description?: string;
-    header_images?: (string | null)[];
-    image_url?: string | null;
-    latitude?: number | null;
-    longitude?: number | null;
-    phone_number?: string;
-    state?: string;
-    store_name: string;
-  },
-) {
-  const result = await requestMobileApi<CreateStoreResponse>("/stores", {
-    body: payload,
-    method: "POST",
-    token,
-  });
-
-  if (!result.ok || !result.data.store) {
-    return {
-      error: result.ok
-        ? "We couldn't create this store right now."
-        : result.error,
-      ok: false as const,
-      status: result.status,
-      store: result.data?.store ?? null,
-    };
-  }
-
-  invalidateStoreCache(
-    result.data.store.id !== null && result.data.store.id !== undefined
-      ? String(result.data.store.id)
-      : null,
-  );
-
-  return {
-    message: result.data.message,
-    ok: true as const,
-    status: result.status,
-    store: result.data.store,
-  };
 }
 
 export async function fetchStoreFullData(storeId: string) {
