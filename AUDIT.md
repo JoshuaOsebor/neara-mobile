@@ -8,7 +8,7 @@ Every item below says where the problem was, what was wrong, and what happened t
 - **Open**: needs a decision or an action from the owner.
 - **Verified OK**: checked and found already correct.
 
-> **None of the backend fixes are live yet.** The server on Render still runs the old code until this branch is deployed. The app fixes reach the phone as soon as Expo Go loads this branch.
+> **What is live:** the backend fixes up to commit `adce774` are running on Render. The features under "Added after the audit" are not live until the next deploy.
 
 ---
 
@@ -88,6 +88,13 @@ Every item below says where the problem was, what was wrong, and what happened t
 - **Prices**: ₦1,000/month everywhere in the app, matching the server default.
 - **Photo picker**: crops and compresses to about 70%, well under the 5 MB upload limit.
 
+## Added after the audit
+
+- **Block and report in chats**: either side can block (nobody can send until the blocker unblocks) or report. A report copies the last 20 messages for the admin.
+- **Admin reports page**: read reports, mark them done, suspend or restore the store.
+- **Owner chats**: owners without Pro can read every customer message; replying needs Pro.
+- **Opening hours**: owners set them per day; the store page shows open or closed in Lagos time, and nothing when they are not set.
+
 ## Tests run (local throwaway database, never the live one)
 
 | Suite | Result |
@@ -98,9 +105,10 @@ Every item below says where the problem was, what was wrong, and what happened t
 | Double payment: simultaneous taps, reuse, already paid (Pro and store), 30-minute window | 6/6 pass |
 | New store setup: webhook first, app second, no duplicate store, setup until address | 5/5 pass |
 | Unread: counts, clearing on open, both sides | pass |
-| Security between accounts: 43 private routes with no, unsigned and forged logins; other people's stores, products, chats and payments; replayed payments; hidden stores; odd input; password guessing | 37/37 pass |
+| Security between accounts: 47 private routes with no, unsigned and forged logins; other people's stores, products, chats and payments; replayed payments; hidden stores; odd input; password guessing | 37/37 pass |
 | Forgot password, delete account, logout | 24/24 pass |
 | Notifications and reminders | 12/12 pass |
+| Block, report, owner reading without Pro, opening hours | 29/29 pass |
 | Click-through in the web build: search, filters, save, chat, free limit, add/delete product, edit store, CSV import, owner reply, delete account, themes, logout, admin pages | pass |
 | TypeScript / `expo-doctor` / iOS bundle build | 0 errors / 20 of 20 / builds |
 
@@ -118,7 +126,7 @@ Not tested end to end: a real Paystack checkout. That needs Paystack **test** ke
 
 1. **Revoke the Cloudinary key** (C1) and put the new one on Render.
 2. **Decide on the 20 seed store accounts** (C2).
-3. **Deploy the backend** from this branch to Render. Nothing in C3–C8 or I1–I6 is live until then. The first start adds the `password_changed_at` column and a `password_reset_codes` table to the live database (nothing existing is changed). Also confirm that `PAYSTACK_SECRET_KEY` is set on Render, and that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
+3. **Deploy the new features** to Render. The first start adds the `stores.opening_hours` column and the `user_blocks` and `chat_reports` tables to the live database (nothing existing is changed). Also confirm that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
 4. **Push and merge** this branch when happy.
 5. Optionally, provide Paystack **test** keys so a full checkout can be tested.
 6. **Forgot password**: create a free Brevo account, verify a sender, then set `BREVO_API_KEY` and `EMAIL_FROM` on Render.
