@@ -3,7 +3,10 @@ const pool = require("../config/db");
 const authMiddleware = require("../middleware/authMiddleware");
 const adminOnlyMiddleware = require("../middleware/adminOnlyMiddleware");
 
+const { requireNumericIds } = require("../utils/routeIds");
+
 const router = express.Router();
+requireNumericIds(router, "storeId", "productId");
 
 router.use(authMiddleware, adminOnlyMiddleware);
 
@@ -494,58 +497,6 @@ router.delete("/products/:productId", async (req, res) => {
     console.error("admin delete product failed", error);
     res.status(500).json({
       message: "Could not delete product",
-    });
-  }
-});
-
-router.get("/chats", async (req, res) => {
-  try {
-    const { rows } = await pool.query(`
-      SELECT
-        c.id,
-        c.user_id,
-        c.store_id,
-        c.created_at,
-        c.updated_at,
-        u.name AS user_name,
-        u.email AS user_email,
-        s.store_name,
-        lm.text AS last_message,
-        lm.created_at AS last_message_at,
-        COUNT(m.id)::INT AS message_count
-      FROM conversations c
-      JOIN users u ON u.id = c.user_id
-      JOIN stores s ON s.id = c.store_id
-      LEFT JOIN LATERAL (
-        SELECT text, created_at
-        FROM messages
-        WHERE conversation_id = c.id
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1
-      ) lm ON TRUE
-      LEFT JOIN messages m ON m.conversation_id = c.id
-      GROUP BY c.id, u.id, s.id, lm.text, lm.created_at
-      ORDER BY COALESCE(lm.created_at, c.updated_at, c.created_at) DESC, c.id DESC
-    `);
-
-    res.json({
-      chats: rows.map((chat) => ({
-        id: Number(chat.id),
-        user_id: Number(chat.user_id),
-        user_name: chat.user_name,
-        user_email: chat.user_email,
-        store_id: Number(chat.store_id),
-        store_name: chat.store_name,
-        last_message: chat.last_message ?? null,
-        last_message_at: chat.last_message_at ?? null,
-        timestamp: chat.last_message_at ?? chat.updated_at ?? chat.created_at,
-        message_count: Number(chat.message_count || 0),
-      })),
-    });
-  } catch (error) {
-    console.error("admin chats failed", error);
-    res.status(500).json({
-      message: "Could not load chats",
     });
   }
 });

@@ -37,6 +37,19 @@ console.info(`${DIAGNOSTIC_LOG_PREFIX}[startup]`, {
   pid: process.pid,
 });
 
+app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+
+  if (runtime.isProduction) {
+    res.setHeader("Strict-Transport-Security", "max-age=15552000");
+  }
+
+  next();
+});
+
 if (appConfig.trustedProxy) {
   app.set("trust proxy", 1);
 }
@@ -450,7 +463,6 @@ app.get("/health", (req, res) => {
 
 app.get("/health/live", (req, res) => {
   res.status(200).json({
-    pid: process.pid,
     status: "live",
     timestamp: new Date().toISOString(),
     uptime_s: Number(process.uptime().toFixed(1)),
@@ -462,9 +474,14 @@ app.get("/health/ready", async (req, res) => {
   const statusCode =
     payload.status === "ok" && isReady && !shuttingDown ? 200 : 503;
 
+  // Public endpoint: only say whether it's up. Details go to the logs.
+  if (statusCode !== 200) {
+    console.error(`${DIAGNOSTIC_LOG_PREFIX}[not-ready]`, payload);
+  }
+
   res.status(statusCode).json({
-    ...payload,
     status: statusCode === 200 ? "ready" : "not_ready",
+    timestamp: payload.timestamp,
   });
 });
 
@@ -516,6 +533,14 @@ app.use((err, req, res, next) => {
       message:
         "The uploaded image is too large. Choose a smaller store image and try again.",
     });
+  }
+
+  if (err?.type === "entity.parse.failed") {
+    return res.status(400).json({ message: "Invalid request." });
+  }
+
+  if (String(err?.message || "").startsWith("CORS origin not allowed")) {
+    return res.status(403).json({ message: "Origin not allowed." });
   }
 
   res.status(500).json({

@@ -1,4 +1,5 @@
 const express = require("express");
+const rateLimit = require("express-rate-limit");
 const pool = require("../config/db");
 const authMiddleware = require("../middleware/authMiddleware");
 const {
@@ -14,9 +15,24 @@ const {
   sendSuccess,
 } = require("../utils/apiResponse");
 
+const { requireNumericIds } = require("../utils/routeIds");
+
 const router = express.Router();
+requireNumericIds(router, "storeId", "conversationId");
 const FREE_CHAT_MESSAGE_LIMIT = 2;
 const FREE_CHAT_LIMIT_MESSAGE = "You’ve reached your free message limit";
+
+// Per-account pace limit so nobody can flood a store or customer.
+const messageLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  message: {
+    message: "You're sending messages too quickly. Please wait a moment.",
+  },
+});
 
 router.use((req, res, next) => {
   // Prevent stale unread data: chat endpoints should always be served fresh.
@@ -192,6 +208,25 @@ async function getFreeChatMessagesSentCount(client, userId) {
   return Number(rows[0]?.messages_sent_count ?? 0);
 }
 
+/**
+ * Re-checks the free limit inside the transaction while holding the user's row,
+ * so several messages sent at the same instant can't slip past it.
+ */
+async function isFreeChatLimitReachedLocked(client, user) {
+  if (hasUnlimitedChat(user)) {
+    return false;
+  }
+
+  await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [
+    user.id,
+  ]);
+
+  return (
+    (await getFreeChatMessagesSentCount(client, user.id)) >=
+    FREE_CHAT_MESSAGE_LIMIT
+  );
+}
+
 function buildChatUserState(user) {
   return {
     id: Number(user.id),
@@ -280,7 +315,7 @@ async function ensureViewerCanUseChat(client, viewerId, role) {
 async function getStoreById(client, storeId) {
   const { rows } = await client.query(
     `
-      SELECT id, store_name, owner_id
+      SELECT id, store_name, owner_id, is_suspended
       FROM stores
       WHERE id = $1
       LIMIT 1
@@ -346,13 +381,13 @@ function buildChatSendPayloadLog({
 function queueChatPushNotification({
   conversationId,
   receiverId,
+  senderName,
   storeId,
-  storeName,
 }) {
   const normalizedReceiverId = Number(receiverId);
   const normalizedConversationId = Number(conversationId);
   const normalizedStoreId = Number(storeId);
-  const readableStoreName = String(storeName || "").trim() || "this store";
+  const readableSenderName = String(senderName || "").trim() || "someone";
 
   if (
     !Number.isInteger(normalizedReceiverId) ||
@@ -370,7 +405,7 @@ function queueChatPushNotification({
 
     try {
       await sendPushEventToUser(notificationClient, {
-        body: `You have a new message from ${readableStoreName}`,
+        body: `You have a new message from ${readableSenderName}`,
         data: {
           conversation_id: normalizedConversationId,
           path: `/chat/${normalizedStoreId}?conversationId=${normalizedConversationId}`,
@@ -685,129 +720,146 @@ router.get("/:conversationId", authMiddleware, async (req, res) => {
   }
 });
 
-router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
-  const viewerId = Number(req.user.id);
-  const storeId = parseInteger(req.params.storeId);
-  const text = normalizeMessageText(req.body?.text);
-  logRouteHit(req, "chats/send-to-store", {
-    storeId,
-    textLength: text?.length ?? 0,
-    viewerId,
-  });
-
-  if (!storeId) {
-    return sendError(res, 400, "Invalid store id", {
-      message: "Invalid store id",
-    });
-  }
-
-  if (!text) {
-    return sendError(res, 400, "Message text is required", {
-      message: "Message text is required",
-    });
-  }
-
-  const client = await pool.connect();
-  let transactionOpen = false;
-
-  try {
-    const sender = await getUserById(client, viewerId);
-
-    if (!sender) {
-      return sendError(res, 404, "User not found", {
-        message: "User not found",
-      });
-    }
-
-    sender.messages_sent_count = await getFreeChatMessagesSentCount(
-      client,
+router.post(
+  "/store/:storeId/messages",
+  authMiddleware,
+  messageLimiter,
+  async (req, res) => {
+    const viewerId = Number(req.user.id);
+    const storeId = parseInteger(req.params.storeId);
+    const text = normalizeMessageText(req.body?.text);
+    logRouteHit(req, "chats/send-to-store", {
+      storeId,
+      textLength: text?.length ?? 0,
       viewerId,
-    );
+    });
 
-    if (hasReachedFreeChatLimit(sender)) {
-      return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
-        limit: FREE_CHAT_MESSAGE_LIMIT,
-        message: FREE_CHAT_LIMIT_MESSAGE,
-        user: buildChatUserState(sender),
+    if (!storeId) {
+      return sendError(res, 400, "Invalid store id", {
+        message: "Invalid store id",
       });
     }
 
-    const store = await getStoreById(client, storeId);
-
-    if (!store) {
-      return sendError(res, 404, "Store not found", {
-        message: "Store not found",
+    if (!text) {
+      return sendError(res, 400, "Message text is required", {
+        message: "Message text is required",
       });
     }
 
-    if (!store.owner_id) {
-      return sendError(res, 400, "This store cannot receive messages yet", {
-        message: "This store cannot receive messages yet",
-      });
-    }
+    const client = await pool.connect();
+    let transactionOpen = false;
 
-    if (Number(store.owner_id) === viewerId) {
-      return sendError(res, 400, "Use store chats to reply to customers", {
-        message: "Use store chats to reply to customers",
-      });
-    }
+    try {
+      const sender = await getUserById(client, viewerId);
 
-    const receiverId = Number(store.owner_id);
+      if (!sender) {
+        return sendError(res, 404, "User not found", {
+          message: "User not found",
+        });
+      }
 
-    if (!Number.isInteger(viewerId) || !Number.isInteger(receiverId)) {
-      return sendError(res, 400, "This store cannot receive messages yet", {
-        message: "This store cannot receive messages yet",
-      });
-    }
+      sender.messages_sent_count = await getFreeChatMessagesSentCount(
+        client,
+        viewerId,
+      );
 
-    if (viewerId === receiverId) {
-      return sendError(res, 400, "You cannot message yourself", {
-        message: "You cannot message yourself",
-      });
-    }
+      if (hasReachedFreeChatLimit(sender)) {
+        return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
+          limit: FREE_CHAT_MESSAGE_LIMIT,
+          message: FREE_CHAT_LIMIT_MESSAGE,
+          user: buildChatUserState(sender),
+        });
+      }
 
-    console.log(
-      "[chats/send-to-store] validated payload",
-      buildChatSendPayloadLog({
-        receiverId,
-        senderId: viewerId,
-        storeId,
-        text,
-      }),
-    );
+      const store = await getStoreById(client, storeId);
 
-    await client.query("BEGIN");
-    transactionOpen = true;
+      if (!store) {
+        return sendError(res, 404, "Store not found", {
+          message: "Store not found",
+        });
+      }
 
-    const conversationResult = await client.query(
-      `
+      if (!store.owner_id || store.is_suspended) {
+        return sendError(res, 400, "This store cannot receive messages yet", {
+          message: "This store cannot receive messages yet",
+        });
+      }
+
+      if (Number(store.owner_id) === viewerId) {
+        return sendError(res, 400, "Use store chats to reply to customers", {
+          message: "Use store chats to reply to customers",
+        });
+      }
+
+      const receiverId = Number(store.owner_id);
+
+      if (!Number.isInteger(viewerId) || !Number.isInteger(receiverId)) {
+        return sendError(res, 400, "This store cannot receive messages yet", {
+          message: "This store cannot receive messages yet",
+        });
+      }
+
+      if (viewerId === receiverId) {
+        return sendError(res, 400, "You cannot message yourself", {
+          message: "You cannot message yourself",
+        });
+      }
+
+      console.log(
+        "[chats/send-to-store] validated payload",
+        buildChatSendPayloadLog({
+          receiverId,
+          senderId: viewerId,
+          storeId,
+          text,
+        }),
+      );
+
+      await client.query("BEGIN");
+      transactionOpen = true;
+
+      if (await isFreeChatLimitReachedLocked(client, sender)) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
+          limit: FREE_CHAT_MESSAGE_LIMIT,
+          message: FREE_CHAT_LIMIT_MESSAGE,
+          user: buildChatUserState({
+            ...sender,
+            messages_sent_count: FREE_CHAT_MESSAGE_LIMIT,
+          }),
+        });
+      }
+
+      const conversationResult = await client.query(
+        `
         INSERT INTO conversations (user_id, store_id, user_last_read_at)
         VALUES ($1, $2, NOW())
         ON CONFLICT (user_id, store_id)
         DO UPDATE SET updated_at = conversations.updated_at
         RETURNING id
       `,
-      [viewerId, storeId],
-    );
+        [viewerId, storeId],
+      );
 
-    const conversationId = Number(conversationResult.rows[0].id);
-    const updatedSender = await incrementMessagesSentCountIfNeeded(
-      client,
-      sender,
-    );
-    const messageResult = await client.query(
-      `
+      const conversationId = Number(conversationResult.rows[0].id);
+      const updatedSender = await incrementMessagesSentCountIfNeeded(
+        client,
+        sender,
+      );
+      const messageResult = await client.query(
+        `
         INSERT INTO messages (conversation_id, sender_id, receiver_id, text)
         VALUES ($1, $2, $3, $4)
         RETURNING id, conversation_id, sender_id, receiver_id, text, created_at
       `,
-      [conversationId, viewerId, receiverId, text],
-    );
+        [conversationId, viewerId, receiverId, text],
+      );
 
-    const message = messageResult.rows[0];
+      const message = messageResult.rows[0];
 
-    await client.query(
-      `
+      await client.query(
+        `
         UPDATE conversations
         SET updated_at = m.created_at,
             user_last_read_at = m.created_at
@@ -815,219 +867,241 @@ router.post("/store/:storeId/messages", authMiddleware, async (req, res) => {
         WHERE conversations.id = $1
           AND m.id = $2
       `,
-      // Copy the timestamp inside Postgres: going through JavaScript drops
-      // microseconds, which left the newest message counted as unread.
-      [conversationId, message.id],
-    );
-
-    await client.query("COMMIT");
-    transactionOpen = false;
-
-    emitChatMessageEvent({
-      conversationId,
-      createdAt: message.created_at,
-      message: message.text,
-      messageId: message.id,
-      receiverId,
-      senderId: viewerId,
-      storeId,
-    });
-    queueChatPushNotification({
-      conversationId,
-      receiverId,
-      storeId,
-      storeName: store.store_name,
-    });
-
-    const detail = await getConversationDetailForViewer(
-      client,
-      conversationId,
-      viewerId,
-    );
-
-    console.log("[chats/send-to-store] saved message", {
-      conversationId,
-      messageId: Number(message.id),
-      receiverId,
-      senderId: viewerId,
-      storeId,
-    });
-    logRouteSuccess(req, "chats/send-to-store", 201, {
-      conversationId,
-      messageId: Number(message.id),
-      receiverId,
-      senderId: viewerId,
-      storeId,
-    });
-    return sendSuccess(res, 201, {
-      message: "Message sent",
-      conversation: detail.conversation,
-      sent_message: buildMessage(message),
-      user: buildChatUserState(updatedSender),
-    });
-  } catch (error) {
-    if (transactionOpen) {
-      try {
-        await client.query("ROLLBACK");
-      } catch (rollbackError) {
-        console.error("chat send rollback failed", rollbackError);
-      }
-    }
-
-    logRouteFailure(req, "chats/send-to-store", 500, error, {
-      storeId,
-      viewerId,
-    });
-    return sendError(res, 500, "Could not send this message", {
-      message: "Could not send this message",
-    });
-  } finally {
-    client.release();
-  }
-});
-
-router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
-  const viewerId = Number(req.user.id);
-  const conversationId = parseInteger(req.params.conversationId);
-  const text = normalizeMessageText(req.body?.text);
-  logRouteHit(req, "chats/reply", {
-    conversationId,
-    textLength: text?.length ?? 0,
-    viewerId,
-  });
-
-  if (!conversationId) {
-    return sendError(res, 400, "Invalid conversation id", {
-      message: "Invalid conversation id",
-    });
-  }
-
-  if (!text) {
-    return sendError(res, 400, "Message text is required", {
-      message: "Message text is required",
-    });
-  }
-
-  const client = await pool.connect();
-  let transactionOpen = false;
-
-  try {
-    const conversation = await getConversationRow(client, conversationId);
-    let updatedSender = null;
-
-    if (!conversation) {
-      return sendError(res, 404, "Conversation not found", {
-        message: "Conversation not found",
-      });
-    }
-
-    const viewerRole = getViewerRole(conversation, viewerId);
-
-    if (!viewerRole) {
-      return sendError(
-        res,
-        403,
-        "You are not allowed to reply to this conversation",
-        {
-          message: "You are not allowed to reply to this conversation",
-        },
+        // Copy the timestamp inside Postgres: going through JavaScript drops
+        // microseconds, which left the newest message counted as unread.
+        [conversationId, message.id],
       );
-    }
 
-    if (viewerRole === "user") {
-      const access = await ensureViewerCanUseChat(client, viewerId, "user");
+      await client.query("COMMIT");
+      transactionOpen = false;
 
-      if (!access.allowed) {
-        return sendError(res, access.status, access.message, {
-          message: access.message,
-        });
-      }
+      emitChatMessageEvent({
+        conversationId,
+        createdAt: message.created_at,
+        message: message.text,
+        messageId: message.id,
+        receiverId,
+        senderId: viewerId,
+        storeId,
+      });
+      queueChatPushNotification({
+        conversationId,
+        receiverId,
+        storeId,
+        senderName: sender.name,
+      });
 
-      access.viewer.messages_sent_count = await getFreeChatMessagesSentCount(
+      const detail = await getConversationDetailForViewer(
         client,
+        conversationId,
         viewerId,
       );
 
-      if (hasReachedFreeChatLimit(access.viewer)) {
-        return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
-          limit: FREE_CHAT_MESSAGE_LIMIT,
-          message: FREE_CHAT_LIMIT_MESSAGE,
-          user: buildChatUserState(access.viewer),
-        });
+      console.log("[chats/send-to-store] saved message", {
+        conversationId,
+        messageId: Number(message.id),
+        receiverId,
+        senderId: viewerId,
+        storeId,
+      });
+      logRouteSuccess(req, "chats/send-to-store", 201, {
+        conversationId,
+        messageId: Number(message.id),
+        receiverId,
+        senderId: viewerId,
+        storeId,
+      });
+      return sendSuccess(res, 201, {
+        message: "Message sent",
+        conversation: detail.conversation,
+        sent_message: buildMessage(message),
+        user: buildChatUserState(updatedSender),
+      });
+    } catch (error) {
+      if (transactionOpen) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackError) {
+          console.error("chat send rollback failed", rollbackError);
+        }
       }
 
-      updatedSender = access.viewer;
+      logRouteFailure(req, "chats/send-to-store", 500, error, {
+        storeId,
+        viewerId,
+      });
+      return sendError(res, 500, "Could not send this message", {
+        message: "Could not send this message",
+      });
+    } finally {
+      client.release();
     }
+  },
+);
 
-    if (viewerRole === "owner") {
-      const access = await ensureViewerCanUseChat(client, viewerId, "owner");
+router.post(
+  "/:conversationId/messages",
+  authMiddleware,
+  messageLimiter,
+  async (req, res) => {
+    const viewerId = Number(req.user.id);
+    const conversationId = parseInteger(req.params.conversationId);
+    const text = normalizeMessageText(req.body?.text);
+    logRouteHit(req, "chats/reply", {
+      conversationId,
+      textLength: text?.length ?? 0,
+      viewerId,
+    });
 
-      if (!access.allowed) {
-        return sendError(res, access.status, access.message, {
-          message: access.message,
-        });
-      }
-    }
-
-    const receiverId =
-      viewerRole === "owner"
-        ? Number(conversation.user_id)
-        : Number(conversation.owner_id);
-
-    if (!Number.isFinite(receiverId)) {
-      return sendError(
-        res,
-        400,
-        "This conversation cannot receive replies yet",
-        {
-          message: "This conversation cannot receive replies yet",
-        },
-      );
-    }
-
-    if (viewerId === receiverId) {
-      return sendError(res, 400, "You cannot message yourself", {
-        message: "You cannot message yourself",
+    if (!conversationId) {
+      return sendError(res, 400, "Invalid conversation id", {
+        message: "Invalid conversation id",
       });
     }
 
-    console.log(
-      "[chats/reply] validated payload",
-      buildChatSendPayloadLog({
-        conversationId,
-        receiverId,
-        senderId: viewerId,
-        text,
-      }),
-    );
-
-    await client.query("BEGIN");
-    transactionOpen = true;
-
-    if (viewerRole === "user" && updatedSender) {
-      updatedSender = await incrementMessagesSentCountIfNeeded(
-        client,
-        updatedSender,
-      );
-    } else {
-      updatedSender = await getUserById(client, viewerId);
+    if (!text) {
+      return sendError(res, 400, "Message text is required", {
+        message: "Message text is required",
+      });
     }
 
-    const messageResult = await client.query(
-      `
+    const client = await pool.connect();
+    let transactionOpen = false;
+
+    try {
+      const conversation = await getConversationRow(client, conversationId);
+      let updatedSender = null;
+
+      if (!conversation) {
+        return sendError(res, 404, "Conversation not found", {
+          message: "Conversation not found",
+        });
+      }
+
+      const viewerRole = getViewerRole(conversation, viewerId);
+
+      if (!viewerRole) {
+        return sendError(
+          res,
+          403,
+          "You are not allowed to reply to this conversation",
+          {
+            message: "You are not allowed to reply to this conversation",
+          },
+        );
+      }
+
+      if (viewerRole === "user") {
+        const access = await ensureViewerCanUseChat(client, viewerId, "user");
+
+        if (!access.allowed) {
+          return sendError(res, access.status, access.message, {
+            message: access.message,
+          });
+        }
+
+        access.viewer.messages_sent_count = await getFreeChatMessagesSentCount(
+          client,
+          viewerId,
+        );
+
+        if (hasReachedFreeChatLimit(access.viewer)) {
+          return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
+            limit: FREE_CHAT_MESSAGE_LIMIT,
+            message: FREE_CHAT_LIMIT_MESSAGE,
+            user: buildChatUserState(access.viewer),
+          });
+        }
+
+        updatedSender = access.viewer;
+      }
+
+      if (viewerRole === "owner") {
+        const access = await ensureViewerCanUseChat(client, viewerId, "owner");
+
+        if (!access.allowed) {
+          return sendError(res, access.status, access.message, {
+            message: access.message,
+          });
+        }
+      }
+
+      const receiverId =
+        viewerRole === "owner"
+          ? Number(conversation.user_id)
+          : Number(conversation.owner_id);
+
+      if (!Number.isFinite(receiverId)) {
+        return sendError(
+          res,
+          400,
+          "This conversation cannot receive replies yet",
+          {
+            message: "This conversation cannot receive replies yet",
+          },
+        );
+      }
+
+      if (viewerId === receiverId) {
+        return sendError(res, 400, "You cannot message yourself", {
+          message: "You cannot message yourself",
+        });
+      }
+
+      console.log(
+        "[chats/reply] validated payload",
+        buildChatSendPayloadLog({
+          conversationId,
+          receiverId,
+          senderId: viewerId,
+          text,
+        }),
+      );
+
+      await client.query("BEGIN");
+      transactionOpen = true;
+
+      if (
+        viewerRole === "user" &&
+        updatedSender &&
+        (await isFreeChatLimitReachedLocked(client, updatedSender))
+      ) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        return sendError(res, 402, FREE_CHAT_LIMIT_MESSAGE, {
+          limit: FREE_CHAT_MESSAGE_LIMIT,
+          message: FREE_CHAT_LIMIT_MESSAGE,
+          user: buildChatUserState({
+            ...updatedSender,
+            messages_sent_count: FREE_CHAT_MESSAGE_LIMIT,
+          }),
+        });
+      }
+
+      if (viewerRole === "user" && updatedSender) {
+        updatedSender = await incrementMessagesSentCountIfNeeded(
+          client,
+          updatedSender,
+        );
+      } else {
+        updatedSender = await getUserById(client, viewerId);
+      }
+
+      const messageResult = await client.query(
+        `
         INSERT INTO messages (conversation_id, sender_id, receiver_id, text)
         VALUES ($1, $2, $3, $4)
         RETURNING id, conversation_id, sender_id, receiver_id, text, created_at
       `,
-      [conversationId, viewerId, receiverId, text],
-    );
+        [conversationId, viewerId, receiverId, text],
+      );
 
-    const message = messageResult.rows[0];
-    const readColumn =
-      viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
+      const message = messageResult.rows[0];
+      const readColumn =
+        viewerRole === "owner" ? "owner_last_read_at" : "user_last_read_at";
 
-    await client.query(
-      `
+      await client.query(
+        `
         UPDATE conversations
         SET updated_at = m.created_at,
             ${readColumn} = m.created_at
@@ -1035,74 +1109,78 @@ router.post("/:conversationId/messages", authMiddleware, async (req, res) => {
         WHERE conversations.id = $1
           AND m.id = $2
       `,
-      [conversationId, message.id],
-    );
+        [conversationId, message.id],
+      );
 
-    await client.query("COMMIT");
-    transactionOpen = false;
+      await client.query("COMMIT");
+      transactionOpen = false;
 
-    emitChatMessageEvent({
-      conversationId,
-      createdAt: message.created_at,
-      message: message.text,
-      messageId: message.id,
-      receiverId,
-      senderId: viewerId,
-      storeId: conversation.store_id,
-    });
-    queueChatPushNotification({
-      conversationId,
-      receiverId,
-      storeId: conversation.store_id,
-      storeName: conversation.store_name,
-    });
+      emitChatMessageEvent({
+        conversationId,
+        createdAt: message.created_at,
+        message: message.text,
+        messageId: message.id,
+        receiverId,
+        senderId: viewerId,
+        storeId: conversation.store_id,
+      });
+      queueChatPushNotification({
+        conversationId,
+        receiverId,
+        storeId: conversation.store_id,
+        senderName:
+          viewerRole === "owner"
+            ? conversation.store_name
+            : conversation.user_name,
+      });
 
-    const detail = await getConversationDetailForViewer(
-      client,
-      conversationId,
-      viewerId,
-    );
+      const detail = await getConversationDetailForViewer(
+        client,
+        conversationId,
+        viewerId,
+      );
 
-    console.log("[chats/reply] saved message", {
-      conversationId,
-      messageId: Number(message.id),
-      receiverId,
-      senderId: viewerId,
-      viewerRole,
-    });
-    logRouteSuccess(req, "chats/reply", 201, {
-      conversationId,
-      messageId: Number(message.id),
-      receiverId,
-      senderId: viewerId,
-      viewerRole,
-    });
-    return sendSuccess(res, 201, {
-      message: "Reply sent",
-      conversation: detail.conversation,
-      sent_message: buildMessage(message),
-      user: updatedSender ? buildChatUserState(updatedSender) : null,
-    });
-  } catch (error) {
-    if (transactionOpen) {
-      try {
-        await client.query("ROLLBACK");
-      } catch (rollbackError) {
-        console.error("chat reply rollback failed", rollbackError);
+      console.log("[chats/reply] saved message", {
+        conversationId,
+        messageId: Number(message.id),
+        receiverId,
+        senderId: viewerId,
+        viewerRole,
+      });
+      logRouteSuccess(req, "chats/reply", 201, {
+        conversationId,
+        messageId: Number(message.id),
+        receiverId,
+        senderId: viewerId,
+        viewerRole,
+      });
+      return sendSuccess(res, 201, {
+        message: "Reply sent",
+        conversation: detail.conversation,
+        sent_message: buildMessage(message),
+        user: updatedSender ? buildChatUserState(updatedSender) : null,
+      });
+    } catch (error) {
+      if (transactionOpen) {
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackError) {
+          console.error("chat reply rollback failed", rollbackError);
+        }
       }
-    }
 
-    logRouteFailure(req, "chats/reply", 500, error, {
-      conversationId,
-      viewerId,
-    });
-    return sendError(res, 500, "Could not send this reply", {
-      message: "Could not send this reply",
-    });
-  } finally {
-    client.release();
-  }
-});
+      logRouteFailure(req, "chats/reply", 500, error, {
+        conversationId,
+        viewerId,
+      });
+      return sendError(res, 500, "Could not send this reply", {
+        message: "Could not send this reply",
+      });
+    } finally {
+      client.release();
+    }
+  },
+);
 
 router.post("/:conversationId/read", authMiddleware, async (req, res) => {
   const viewerId = Number(req.user.id);

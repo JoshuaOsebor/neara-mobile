@@ -10,7 +10,10 @@ const {
   sendSuccess,
 } = require("../utils/apiResponse");
 
+const { isValidId, requireNumericIds } = require("../utils/routeIds");
+
 const router = express.Router();
+requireNumericIds(router, "storeId");
 
 const pool = require("../config/db");
 
@@ -26,7 +29,7 @@ router.post("/", authMiddleware, async (req, res) => {
       userId,
     });
 
-    if (!store_id) {
+    if (!isValidId(store_id)) {
       logRouteFailure(req, routeLabel, 400, "store_id is required", {
         userId,
       });

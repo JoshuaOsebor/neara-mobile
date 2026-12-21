@@ -12,13 +12,15 @@ const {
   sendError,
   sendSuccess,
 } = require("../utils/apiResponse");
-const { auth: AUTH_MESSAGES } = require("../config/messages.json");
 const {
   invalidatePublicReadCaches,
   publicStoreCache,
 } = require("../utils/publicRouteCaches");
 
+const { requireNumericIds } = require("../utils/routeIds");
+
 const router = express.Router();
+requireNumericIds(router, "id");
 const STORE_HEADER_IMAGE_SLOT_COUNT = 3;
 const ROLE_USER = "user";
 const ROLE_PRO = "pro";

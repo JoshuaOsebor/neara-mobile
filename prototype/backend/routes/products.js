@@ -9,7 +9,10 @@ const {
   publicProductCache,
 } = require("../utils/publicRouteCaches");
 
+const { requireNumericIds } = require("../utils/routeIds");
+
 const router = express.Router();
+requireNumericIds(router, "id", "storeId");
 
 const pool = require("../config/db");
 
@@ -28,12 +31,6 @@ function normalizeText(value) {
 function normalizeNullableText(value) {
   const trimmed = normalizeText(value);
   return trimmed ? trimmed : null;
-}
-
-function isInlineDataUrl(value) {
-  return (
-    typeof value === "string" && value.trim().toLowerCase().startsWith("data:")
-  );
 }
 
 function sanitizePublicImageUrl(value) {
@@ -842,7 +839,6 @@ router.post("/", authMiddleware, async (req, res) => {
     const {
       images: normalizedImages,
       errors: normalizedImageErrors,
-      provided: imagesProvided,
     } = normalizeProductImagesInput(images);
     const normalizedTags = normalizeTagList(tags);
     const normalizedBasePrice = normalizePrice(price);
@@ -1279,6 +1275,10 @@ router.get("/", async (req, res) => {
       FROM products p
       LEFT JOIN product_variants pv ON pv.product_id = p.id
       WHERE p.store_id = $1
+        AND EXISTS (
+          SELECT 1 FROM stores s
+          WHERE s.id = $1 AND s.is_suspended = FALSE
+        )
       ORDER BY p.id DESC, pv.id ASC
       `,
       [storeId],
@@ -1414,6 +1414,10 @@ router.get("/:storeId", async (req, res) => {
         updated_at
       FROM products
       WHERE store_id = $1
+        AND EXISTS (
+          SELECT 1 FROM stores s
+          WHERE s.id = $1 AND s.is_suspended = FALSE
+        )
       ORDER BY created_at DESC
       `,
       [storeId],

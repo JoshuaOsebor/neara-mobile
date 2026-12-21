@@ -5,8 +5,12 @@ const express = require("express");
 const pool = require("../config/db");
 
 const authMiddleware = require("../middleware/authMiddleware");
+const { invalidatePublicReadCaches } = require("../utils/publicRouteCaches");
+
+const { isValidId, requireNumericIds } = require("../utils/routeIds");
 
 const router = express.Router();
+requireNumericIds(router, "id");
 
 // Add a variant to a product
 // - Checks product exists and that the authenticated user owns it
@@ -16,7 +20,7 @@ router.post("/", authMiddleware, async (req, res) => {
     const { product_id, variant_name, price, stock_quantity, unit_count } =
       req.body;
 
-    if (!product_id || !variant_name || price === undefined) {
+    if (!isValidId(product_id) || !variant_name || price === undefined) {
       return res.status(400).json({
         message: "product_id, variant_name, and price are required",
       });
@@ -24,7 +28,13 @@ router.post("/", authMiddleware, async (req, res) => {
 
     const productResult = await pool.query(
       `
-      SELECT products.*, stores.owner_id
+      SELECT
+        products.id,
+        stores.owner_id,
+        (
+          stores.subscription_status = 'active'
+          AND stores.subscription_expires_at > NOW()
+        ) AS subscription_active
       FROM products
       JOIN stores ON products.store_id = stores.id
       WHERE products.id = $1
@@ -47,8 +57,27 @@ router.post("/", authMiddleware, async (req, res) => {
       });
     }
 
+    if (!product.subscription_active) {
+      return res.status(403).json({
+        message: "Your store subscription has expired. Renew to continue.",
+      });
+    }
+
+    const finalPrice = Number(price);
     const finalStockQuantity =
       stock_quantity !== undefined ? Number(stock_quantity) : 0;
+
+    if (!Number.isFinite(finalPrice) || finalPrice < 0) {
+      return res.status(400).json({
+        message: "price must be a valid non-negative number",
+      });
+    }
+
+    if (!Number.isFinite(finalStockQuantity) || finalStockQuantity < 0) {
+      return res.status(400).json({
+        message: "stock_quantity must be a valid non-negative number",
+      });
+    }
     const finalUnitCount =
       unit_count !== undefined ? Number.parseInt(String(unit_count), 10) : 1;
 
@@ -68,12 +97,14 @@ router.post("/", authMiddleware, async (req, res) => {
       [
         product_id,
         variant_name,
-        price,
+        finalPrice,
         finalUnitCount,
         finalStockQuantity,
         finalInStock,
       ],
     );
+
+    invalidatePublicReadCaches();
 
     res.status(201).json({
       message: "Variant added successfully",
@@ -177,6 +208,8 @@ router.put("/:id", authMiddleware, async (req, res) => {
       ],
     );
 
+    invalidatePublicReadCaches();
+
     res.json({
       message: "Variant updated successfully",
       variant: updatedVariant.rows[0],
@@ -223,6 +256,8 @@ router.delete("/:id", authMiddleware, async (req, res) => {
     }
 
     await pool.query("DELETE FROM product_variants WHERE id = $1", [id]);
+
+    invalidatePublicReadCaches();
 
     res.json({
       message: "Variant deleted successfully",
