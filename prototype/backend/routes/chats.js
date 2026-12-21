@@ -272,7 +272,16 @@ async function hasOwnedStore(client, userId) {
   return rows.length > 0;
 }
 
-async function ensureViewerCanUseChat(client, viewerId, role) {
+/**
+ * Store owners can read what customers send without Pro (so a waiting customer
+ * is visible), but need Pro to reply.
+ */
+async function ensureViewerCanUseChat(
+  client,
+  viewerId,
+  role,
+  { toReply = false } = {},
+) {
   const viewer = await getUserById(client, viewerId);
 
   if (!viewer) {
@@ -295,14 +304,11 @@ async function ensureViewerCanUseChat(client, viewerId, role) {
     }
   }
 
-  if (role === "owner" && !viewer.premium_status) {
+  if (role === "owner" && toReply && !viewer.premium_status) {
     return {
       allowed: false,
       status: 403,
-      message:
-        role === "owner"
-          ? "Upgrade to Pro to receive and respond to customer messages."
-          : "Upgrade to Pro to start chatting with stores.",
+      message: "Get Neara Pro to reply to customers.",
     };
   }
 
@@ -360,6 +366,42 @@ async function getConversationRow(client, conversationId) {
   );
 
   return rows[0] || null;
+}
+
+async function getBlockState(client, viewerId, otherUserId) {
+  const { rows } = await client.query(
+    `
+      SELECT
+        COALESCE(BOOL_OR(blocker_id = $1), FALSE) AS blocked_by_me,
+        COALESCE(BOOL_OR(blocker_id = $2), FALSE) AS blocked_by_other
+      FROM user_blocks
+      WHERE (blocker_id = $1 AND blocked_id = $2)
+         OR (blocker_id = $2 AND blocked_id = $1)
+    `,
+    [viewerId, otherUserId],
+  );
+
+  return rows[0];
+}
+
+function getOtherParticipantId(conversation, viewerId) {
+  return Number(conversation.user_id) === Number(viewerId)
+    ? Number(conversation.owner_id)
+    : Number(conversation.user_id);
+}
+
+async function rejectIfBlocked(res, client, viewerId, otherUserId) {
+  const block = await getBlockState(client, viewerId, otherUserId);
+
+  if (!block.blocked_by_me && !block.blocked_by_other) {
+    return false;
+  }
+
+  const message = block.blocked_by_me
+    ? "Unblock this chat to send a message."
+    : "You can't send messages in this chat.";
+  sendError(res, 409, message, { message });
+  return true;
 }
 
 function buildChatSendPayloadLog({
@@ -469,9 +511,17 @@ async function getConversationDetailForViewer(
       : conversation.user_last_read_at,
   );
 
+  const block = await getBlockState(
+    client,
+    viewerId,
+    getOtherParticipantId(conversation, viewerId),
+  );
+
   return {
     status: "ok",
     conversation: {
+      blocked_by_me: block.blocked_by_me,
+      blocked_by_other: block.blocked_by_other,
       ...buildConversationSummary(
         {
           ...conversation,
@@ -805,6 +855,10 @@ router.post(
         });
       }
 
+      if (await rejectIfBlocked(res, client, viewerId, receiverId)) {
+        return;
+      }
+
       console.log(
         "[chats/send-to-store] validated payload",
         buildChatSendPayloadLog({
@@ -1017,7 +1071,9 @@ router.post(
       }
 
       if (viewerRole === "owner") {
-        const access = await ensureViewerCanUseChat(client, viewerId, "owner");
+        const access = await ensureViewerCanUseChat(client, viewerId, "owner", {
+          toReply: true,
+        });
 
         if (!access.allowed) {
           return sendError(res, access.status, access.message, {
@@ -1046,6 +1102,10 @@ router.post(
         return sendError(res, 400, "You cannot message yourself", {
           message: "You cannot message yourself",
         });
+      }
+
+      if (await rejectIfBlocked(res, client, viewerId, receiverId)) {
+        return;
       }
 
       console.log(
@@ -1276,5 +1336,165 @@ router.post("/:conversationId/read", authMiddleware, async (req, res) => {
     client.release();
   }
 });
+
+const REPORT_REASONS = new Set([
+  "spam",
+  "scam",
+  "harassment",
+  "inappropriate",
+  "other",
+]);
+
+const reportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `report:${req.user.id}`,
+  message: { message: "You've sent several reports. Try again later." },
+});
+
+/** Loads a conversation the viewer belongs to, or answers the request. */
+async function loadOwnConversation(req, res) {
+  const viewerId = Number(req.user.id);
+  const conversation = await getConversationRow(
+    pool,
+    Number(req.params.conversationId),
+  );
+
+  if (!conversation) {
+    sendError(res, 404, "Conversation not found", {
+      message: "Conversation not found",
+    });
+    return null;
+  }
+
+  if (!getViewerRole(conversation, viewerId)) {
+    sendError(res, 403, "This isn't your conversation", {
+      message: "This isn't your conversation",
+    });
+    return null;
+  }
+
+  return {
+    conversation,
+    otherUserId: getOtherParticipantId(conversation, viewerId),
+    viewerId,
+  };
+}
+
+router.post("/:conversationId/block", authMiddleware, async (req, res) => {
+  if (typeof req.body?.blocked !== "boolean") {
+    return sendError(res, 400, "blocked must be true or false", {
+      message: "blocked must be true or false",
+    });
+  }
+
+  try {
+    const own = await loadOwnConversation(req, res);
+
+    if (!own) {
+      return undefined;
+    }
+
+    if (req.body.blocked) {
+      await pool.query(
+        `INSERT INTO user_blocks (blocker_id, blocked_id)
+         VALUES ($1, $2)
+         ON CONFLICT DO NOTHING`,
+        [own.viewerId, own.otherUserId],
+      );
+    } else {
+      await pool.query(
+        `DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2`,
+        [own.viewerId, own.otherUserId],
+      );
+    }
+
+    return sendSuccess(res, 200, { blocked: req.body.blocked });
+  } catch (error) {
+    logRouteFailure(req, "chats/block", 500, error);
+    return sendError(res, 500, "Could not update this chat", {
+      message: "Could not update this chat",
+    });
+  }
+});
+
+router.post(
+  "/:conversationId/report",
+  authMiddleware,
+  reportLimiter,
+  async (req, res) => {
+    const reason = String(req.body?.reason || "");
+    const details =
+      typeof req.body?.details === "string"
+        ? req.body.details.trim().slice(0, 1000)
+        : "";
+
+    if (!REPORT_REASONS.has(reason)) {
+      return sendError(res, 400, "Choose a reason", {
+        message: "Choose a reason",
+      });
+    }
+
+    try {
+      const own = await loadOwnConversation(req, res);
+
+      if (!own) {
+        return undefined;
+      }
+
+      // Keeps a copy of the latest messages, so an admin sees only what was
+      // reported and the evidence survives if the chat is deleted.
+      await pool.query(
+        `
+          INSERT INTO chat_reports
+            (reporter_id, reported_user_id, store_id, conversation_id, reason, details, messages)
+          VALUES ($1, $2, $3, $4, $5, $6, (
+            SELECT COALESCE(
+              jsonb_agg(
+                jsonb_build_object(
+                  'from_reported', latest.sender_id = $2,
+                  'text', latest.text,
+                  'created_at', latest.created_at
+                )
+                ORDER BY latest.created_at, latest.id
+              ),
+              '[]'::JSONB
+            )
+            FROM (
+              SELECT id, sender_id, text, created_at
+              FROM messages
+              WHERE conversation_id = $4
+              ORDER BY created_at DESC, id DESC
+              LIMIT 20
+            ) latest
+          ))
+          ON CONFLICT (reporter_id, conversation_id) WHERE status = 'open'
+          DO UPDATE SET
+            reason = EXCLUDED.reason,
+            details = EXCLUDED.details,
+            messages = EXCLUDED.messages,
+            created_at = NOW()
+        `,
+        [
+          own.viewerId,
+          own.otherUserId,
+          own.conversation.store_id,
+          own.conversation.id,
+          reason,
+          details || null,
+        ],
+      );
+
+      return sendSuccess(res, 201, { reported: true });
+    } catch (error) {
+      logRouteFailure(req, "chats/report", 500, error);
+      return sendError(res, 500, "Could not send this report", {
+        message: "Could not send this report",
+      });
+    }
+  },
+);
 
 module.exports = router;

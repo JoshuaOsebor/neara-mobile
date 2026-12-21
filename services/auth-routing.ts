@@ -17,8 +17,6 @@ const OWNER_PROTECTED_ROUTE_KEYS = new Set([
   "store/products/import",
 ]);
 
-const PRO_PROTECTED_ROUTE_KEYS = new Set(["store/chats/index"]);
-
 const ADMIN_PROTECTED_ROUTE_KEYS = new Set(["admin", "admin/index"]);
 
 function normalizeSegments(segments: readonly string[]) {
@@ -61,10 +59,6 @@ export function isOwnerProtectedRoute(segments: readonly string[]) {
   }
 
   return routeKey === "store/[id]" ? false : routeKey.startsWith("store/");
-}
-
-export function isProProtectedRoute(segments: readonly string[]) {
-  return PRO_PROTECTED_ROUTE_KEYS.has(buildRouteKey(segments));
 }
 
 export function isAdminProtectedRoute(segments: readonly string[]) {

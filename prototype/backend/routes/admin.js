@@ -4,9 +4,10 @@ const authMiddleware = require("../middleware/authMiddleware");
 const adminOnlyMiddleware = require("../middleware/adminOnlyMiddleware");
 
 const { requireNumericIds } = require("../utils/routeIds");
+const { invalidatePublicReadCaches } = require("../utils/publicRouteCaches");
 
 const router = express.Router();
-requireNumericIds(router, "storeId", "productId");
+requireNumericIds(router, "storeId", "productId", "reportId");
 
 router.use(authMiddleware, adminOnlyMiddleware);
 
@@ -348,6 +349,8 @@ router.patch("/stores/:storeId/status", async (req, res) => {
       });
     }
 
+    invalidatePublicReadCaches();
+
     res.json({
       message: isSuspended ? "Store suspended" : "Store restored",
       store: {
@@ -388,6 +391,8 @@ router.delete("/stores/:storeId", async (req, res) => {
         message: "Store not found",
       });
     }
+
+    invalidatePublicReadCaches();
 
     res.json({
       message: "Store deleted successfully",
@@ -486,6 +491,8 @@ router.delete("/products/:productId", async (req, res) => {
       });
     }
 
+    invalidatePublicReadCaches();
+
     res.json({
       message: "Product deleted successfully",
       product: {
@@ -498,6 +505,79 @@ router.delete("/products/:productId", async (req, res) => {
     res.status(500).json({
       message: "Could not delete product",
     });
+  }
+});
+
+router.get("/reports", async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT
+        r.id, r.reason, r.details, r.messages, r.status, r.created_at,
+        r.store_id, s.store_name, s.is_suspended, s.owner_id,
+        r.reported_user_id, reported.name AS reported_name,
+        reported.email AS reported_email,
+        reporter.name AS reporter_name, reporter.email AS reporter_email
+      FROM chat_reports r
+      JOIN users reported ON reported.id = r.reported_user_id
+      LEFT JOIN users reporter ON reporter.id = r.reporter_id
+      LEFT JOIN stores s ON s.id = r.store_id
+      ORDER BY (r.status = 'open') DESC, r.created_at DESC, r.id DESC
+      LIMIT 200
+    `);
+
+    res.json({
+      reports: rows.map((row) => ({
+        created_at: row.created_at,
+        details: row.details,
+        id: Number(row.id),
+        is_store: Number(row.owner_id) === Number(row.reported_user_id),
+        is_suspended: Boolean(row.is_suspended),
+        messages: row.messages,
+        reason: row.reason,
+        reported_email: row.reported_email,
+        reported_name: row.reported_name,
+        reporter_email: row.reporter_email,
+        reporter_name: row.reporter_name,
+        status: row.status,
+        store_id: row.store_id === null ? null : Number(row.store_id),
+        store_name: row.store_name,
+      })),
+    });
+  } catch (error) {
+    console.error("admin reports failed", error);
+    res.status(500).json({ message: "Could not load reports" });
+  }
+});
+
+router.patch("/reports/:reportId", async (req, res) => {
+  const status = req.body?.status;
+
+  if (status !== "open" && status !== "resolved") {
+    return res.status(400).json({ message: "status must be open or resolved" });
+  }
+
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE chat_reports SET status = $1 WHERE id = $2`,
+      [status, Number(req.params.reportId)],
+    );
+
+    if (rowCount === 0) {
+      return res.status(404).json({ message: "Report not found" });
+    }
+
+    return res.json({ message: "Report updated", status });
+  } catch (error) {
+    if (error?.code === "23505") {
+      return res
+        .status(409)
+        .json({
+          message: "There is already a newer open report for this chat",
+        });
+    }
+
+    console.error("admin report update failed", error);
+    return res.status(500).json({ message: "Could not update this report" });
   }
 });
 

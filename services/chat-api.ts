@@ -29,8 +29,20 @@ export type ChatConversationSummary = {
 };
 
 export type ChatConversationDetail = ChatConversationSummary & {
+  blocked_by_me?: boolean;
+  blocked_by_other?: boolean;
   messages: ChatMessage[];
 };
+
+export const REPORT_REASONS = [
+  { label: "Scam or fraud", value: "scam" },
+  { label: "Spam", value: "spam" },
+  { label: "Harassment", value: "harassment" },
+  { label: "Inappropriate", value: "inappropriate" },
+  { label: "Something else", value: "other" },
+] as const;
+
+export type ReportReason = (typeof REPORT_REASONS)[number]["value"];
 
 type ChatPreviewResponse = {
   conversation?: ChatConversationDetail | null;
@@ -635,4 +647,40 @@ export async function markConversationRead(
     status: result.status,
     url: result.url,
   };
+}
+
+export async function setConversationBlocked(
+  token: string,
+  conversationId: string,
+  blocked: boolean,
+) {
+  const result = await requireChatRequest(`/chats/${conversationId}/block`, {
+    body: { blocked },
+    method: "POST",
+    token,
+  });
+
+  if (!result.ok) {
+    return { error: result.error, ok: false as const };
+  }
+
+  invalidateChatCache({ conversationId, token });
+  return { ok: true as const };
+}
+
+export async function reportConversation(
+  token: string,
+  conversationId: string,
+  reason: ReportReason,
+  details: string,
+) {
+  const result = await requireChatRequest(`/chats/${conversationId}/report`, {
+    body: { details, reason },
+    method: "POST",
+    token,
+  });
+
+  return result.ok
+    ? { ok: true as const }
+    : { error: result.error, ok: false as const };
 }

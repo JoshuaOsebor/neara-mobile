@@ -1,18 +1,26 @@
+import { ChatOptionsSheet } from "@/components/chat/chat-options-sheet";
 import { AppBackground } from "@/components/ui/app-background";
 import { BackPillButton } from "@/components/ui/back-pill-button";
+import { Button } from "@/components/ui/button";
 import { ChatInputBar } from "@/components/ui/chat-input-bar";
 import { ErrorCard, LoadingCard, SkeletonCard } from "@/components/ux-state";
 import { theme } from "@/constants/theme";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
-import { buildSessionPatchFromChatUser } from "@/services/auth-api";
+import {
+  buildSessionPatchFromChatUser,
+  refreshMobileSessionFromBackend,
+} from "@/services/auth-api";
 import {
   fetchChatConversation,
   fetchStoreChatPreview,
   markConversationRead,
+  reportConversation,
   sendConversationChatMessage,
   sendStoreChatMessage,
+  setConversationBlocked,
   type ChatConversationDetail,
   type ChatMessage,
+  type ReportReason,
 } from "@/services/chat-api";
 import {
   loadHiddenMessageIds,
@@ -25,6 +33,7 @@ import {
   leaveChatConversationRoom,
   subscribeChatRealtimeMessages,
 } from "@/services/chat-socket";
+import { confirmDestructive } from "@/services/confirm";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import {
   updateMobileSession,
@@ -35,6 +44,7 @@ import {
   NEARA_FREE_CHAT_LIMIT,
   NEARA_FREE_LIMIT_REACHED,
   NEARA_ONE_FREE_MESSAGE_LEFT,
+  NEARA_PRO_PRICE_LABEL,
 } from "@/services/role-access";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -129,6 +139,7 @@ export default function ChatThreadScreen() {
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [quotaNotice, setQuotaNotice] = useState("");
   const loadProgress = useProgressiveLoadingCopy({
     active: isLoading,
@@ -527,11 +538,22 @@ export default function ChatThreadScreen() {
       }
 
       if (result.status === 403) {
-        router.replace("/chats/locked");
-        return;
+        // Pro ran out while the chat was open: the refreshed session swaps the
+        // message box for the "Get Pro to reply" prompt.
+        void refreshMobileSessionFromBackend({ force: true });
+      } else if (result.status === 409 && conversationId) {
+        const latest = await fetchChatConversation(
+          session.authToken,
+          conversationId,
+        );
+
+        if (latest.ok) {
+          setConversation(latest.conversation);
+        }
+      } else {
+        setErrorMessage(result.error);
       }
 
-      setErrorMessage(result.error);
       setDraft(trimmedDraft);
       setOptimisticMessages((current) =>
         current.filter((message) => message.id !== optimisticMessage.id),
@@ -616,12 +638,22 @@ export default function ChatThreadScreen() {
     }
   };
 
-  const title = storeName || "Chat";
-  const subtitle = "Messages on Neara";
+  const isOwnerView =
+    conversation?.viewer_role === "owner" ||
+    (!conversation && params.role === "owner");
+  const title = isOwnerView
+    ? conversation?.user_name || "Customer"
+    : storeName || "Chat";
+  const isBlockedByMe = Boolean(conversation?.blocked_by_me);
+  const isBlockedByOther = Boolean(conversation?.blocked_by_other);
+  const needsProToReply = isOwnerView && !session.isPro;
+  const subtitle = isOwnerView
+    ? `Customer of ${storeName || "your store"}`
+    : "Messages on Neara";
   const messages = conversation?.messages ?? [];
   const hasDraftPreview =
     !conversationId && !messages.length && Boolean(draft.trim());
-  const threadTitle = storeName || "Store";
+  const threadTitle = title;
   const activeThreadKey = conversation?.id
     ? `conversation:${conversation.id}`
     : conversationId
@@ -829,6 +861,62 @@ export default function ChatThreadScreen() {
     ]);
   };
 
+  const updateBlocked = async (blocked: boolean) => {
+    if (!session.authToken || !conversation) {
+      return;
+    }
+
+    const result = await setConversationBlocked(
+      session.authToken,
+      String(conversation.id),
+      blocked,
+    );
+
+    if (!result.ok) {
+      showFlashFeedback(result.error);
+      return;
+    }
+
+    setConversation((current) =>
+      current ? { ...current, blocked_by_me: blocked } : current,
+    );
+    showFlashFeedback(blocked ? `${title} is blocked.` : `${title} is unblocked.`);
+  };
+
+  const handleToggleBlock = () => {
+    if (isBlockedByMe) {
+      void updateBlocked(false);
+      return;
+    }
+
+    confirmDestructive({
+      confirmLabel: "Block",
+      message: "Neither of you will be able to send messages to the other.",
+      onConfirm: () => void updateBlocked(true),
+      title: `Block ${title}?`,
+    });
+  };
+
+  const handleReport = async (reason: ReportReason, details: string) => {
+    if (!session.authToken || !conversation) {
+      return "We couldn't send this report right now.";
+    }
+
+    const result = await reportConversation(
+      session.authToken,
+      String(conversation.id),
+      reason,
+      details,
+    );
+
+    if (!result.ok) {
+      return result.error;
+    }
+
+    showFlashFeedback("Report sent. Thank you.");
+    return null;
+  };
+
   useEffect(() => {
     return () => {
       deleteAnimationsRef.current.clear();
@@ -849,11 +937,16 @@ export default function ChatThreadScreen() {
               <BackPillButton fallbackHref="/(tabs)/chats" />
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={handleClearChatForMe}
+                accessibilityRole="button"
+                onPress={() => setIsMenuOpen(true)}
                 style={styles.headerClearButton}
               >
-                <Ionicons color={tc("#BFD0FF")} name="trash-outline" size={16} />
-                <Text style={styles.headerClearButtonText}>Clear chat</Text>
+                <Ionicons
+                  color={tc("#BFD0FF")}
+                  name="ellipsis-horizontal"
+                  size={16}
+                />
+                <Text style={styles.headerClearButtonText}>Options</Text>
               </TouchableOpacity>
             </View>
 
@@ -954,7 +1047,11 @@ export default function ChatThreadScreen() {
                 </View>
               ) : null}
 
-              {!isLoading && !errorMessage && !session.isPro && quotaNotice ? (
+              {!isLoading &&
+              !errorMessage &&
+              !isOwnerView &&
+              !session.isPro &&
+              quotaNotice ? (
                 <View style={styles.noticeCard}>
                   <Text style={styles.noticeTitle}>Free limit</Text>
                   <Text style={styles.noticeText}>{quotaNotice}</Text>
@@ -963,6 +1060,7 @@ export default function ChatThreadScreen() {
 
               {!isLoading &&
               !errorMessage &&
+              !isOwnerView &&
               !session.isPro &&
               !quotaNotice &&
               freeMessagesRemaining === 2 ? (
@@ -1160,19 +1258,60 @@ export default function ChatThreadScreen() {
           </View>
 
           <View style={styles.composerDock}>
-            <ChatInputBar
-              isSending={isSending}
-              onChangeText={setDraft}
-              onSend={handleSend}
-              placeholder={`Message ${title}...`}
-              value={draft}
-            />
+            {isBlockedByMe || isBlockedByOther ? (
+              <View style={styles.replyGate}>
+                <Text style={styles.replyGateText}>
+                  {isBlockedByMe
+                    ? `You blocked ${title}.`
+                    : "You can't send messages in this chat."}
+                </Text>
+                {isBlockedByMe ? (
+                  <Button
+                    label="Unblock"
+                    onPress={() => void updateBlocked(false)}
+                    variant="secondary"
+                  />
+                ) : null}
+              </View>
+            ) : needsProToReply ? (
+              <View style={styles.replyGate}>
+                <Text style={styles.replyGateTitle}>
+                  Reply to {title}
+                </Text>
+                <Text style={styles.replyGateText}>
+                  Your store plan shows you every message. Get Neara Pro to
+                  reply.
+                </Text>
+                <Button
+                  label={`Get Pro to reply · ${NEARA_PRO_PRICE_LABEL}`}
+                  onPress={() => router.push("/upgrade")}
+                />
+              </View>
+            ) : (
+              <ChatInputBar
+                isSending={isSending}
+                onChangeText={setDraft}
+                onSend={handleSend}
+                placeholder={`Message ${title}...`}
+                value={draft}
+              />
+            )}
             {isSending && sendProgress.message ? (
               <Text style={styles.sendProgressText}>{sendProgress.message}</Text>
             ) : null}
           </View>
         </View>
       </KeyboardAvoidingView>
+      <ChatOptionsSheet
+        canReport={Boolean(conversation)}
+        isBlocked={isBlockedByMe}
+        onClear={handleClearChatForMe}
+        onClose={() => setIsMenuOpen(false)}
+        onReport={handleReport}
+        onToggleBlock={handleToggleBlock}
+        otherName={title}
+        visible={isMenuOpen}
+      />
     </SafeAreaView>
   );
 }
@@ -1210,6 +1349,25 @@ const styles = createThemedStyles({
     gap: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
+  },
+  replyGate: {
+    backgroundColor: theme.colors.surfaceCard,
+    borderColor: theme.colors.borderStrong,
+    borderRadius: 24,
+    borderWidth: 1,
+    gap: 10,
+    marginTop: 12,
+    padding: 16,
+  },
+  replyGateTitle: {
+    color: theme.colors.text,
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  replyGateText: {
+    color: theme.colors.mutedText,
+    fontSize: 14,
+    lineHeight: 20,
   },
   headerClearButtonText: {
     color: theme.colors.text,

@@ -179,11 +179,7 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
       return [];
     }
 
-    const chatHref = session.isStoreOwner
-      ? session.isPro
-        ? "/store/chats"
-        : "/store/chats/locked"
-      : "/(tabs)/chats";
+    const chatHref = session.isStoreOwner ? "/store/chats" : "/(tabs)/chats";
     const items: DrawerItem[] = [
       { href: "/(tabs)/profile", icon: "person-outline", label: "Profile" },
       ...(session.isStoreOwner
@@ -235,7 +231,6 @@ export function DrawerProvider({ children }: { children: ReactNode }) {
   }, [
     isAuthenticated,
     session.isAdmin,
-    session.isPro,
     session.isStoreOwner,
     session,
     pathname,

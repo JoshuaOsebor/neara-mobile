@@ -29,6 +29,7 @@ import {
   subscribeChatRealtimeMessages,
 } from "@/services/chat-socket";
 import { useMobileSession } from "@/services/mobile-session";
+import { NEARA_PRO_PRICE_LABEL } from "@/services/role-access";
 import { resolveMyStoreHref } from "@/services/store-navigation";
 import { createThemedStyles } from "@/constants/color-mode";
 
@@ -66,16 +67,15 @@ export default function StoreChatsScreen() {
       return;
     }
 
-    if (!session.isStoreOwner || !session.isPro) {
-      router.replace("/store/chats/locked");
+    if (!session.isStoreOwner) {
+      router.replace("/store-mode");
     }
-  }, [router, session.isAuthenticated, session.isPro, session.isStoreOwner]);
+  }, [router, session.isAuthenticated, session.isStoreOwner]);
 
   const loadOwnerConversations = useCallback(async (options?: { silent?: boolean }) => {
     if (
       !session.isAuthenticated ||
       !session.isStoreOwner ||
-      !session.isPro ||
       !session.authToken
     ) {
       return;
@@ -105,11 +105,6 @@ export default function StoreChatsScreen() {
         return;
       }
 
-      if (result.status === 403) {
-        router.replace("/store/chats/locked");
-        return;
-      }
-
       setErrorMessage(result.error);
       setConversations([]);
       setIsLoading(false);
@@ -122,7 +117,6 @@ export default function StoreChatsScreen() {
     router,
     session.authToken,
     session.isAuthenticated,
-    session.isPro,
     session.isStoreOwner,
   ]);
 
@@ -171,7 +165,7 @@ export default function StoreChatsScreen() {
     router.push(`/chat/${conversation.store_id}?conversationId=${conversation.id}&role=owner`);
   };
 
-  if (!session.isAuthenticated || !session.isStoreOwner || !session.isPro) {
+  if (!session.isAuthenticated || !session.isStoreOwner) {
     return (
       <SafeAreaView edges={["top"]} style={styles.safeArea}>
         <StatusBar style="auto" />
@@ -220,6 +214,23 @@ export default function StoreChatsScreen() {
                 </Text>
               </View>
             </View>
+
+            {!session.isPro && conversations.length > 0 ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                activeOpacity={0.85}
+                onPress={() => router.push("/upgrade")}
+                style={styles.proPrompt}
+              >
+                <Text style={styles.proPromptTitle}>
+                  Reply to your customers
+                </Text>
+                <Text style={styles.proPromptText}>
+                  Read every message here. Get Neara Pro to reply (
+                  {NEARA_PRO_PRICE_LABEL}).
+                </Text>
+              </TouchableOpacity>
+            ) : null}
 
             <View style={styles.list}>
               {isLoading ? (
@@ -321,6 +332,25 @@ const styles = createThemedStyles({
     alignItems: "center",
     flexDirection: "row",
     gap: 12,
+  },
+  proPrompt: {
+    backgroundColor: "rgba(74,136,255,0.16)",
+    borderColor: "rgba(74,136,255,0.32)",
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 4,
+    marginBottom: 14,
+    padding: 14,
+  },
+  proPromptTitle: {
+    color: theme.colors.text,
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  proPromptText: {
+    color: theme.colors.mutedText,
+    fontSize: 13,
+    lineHeight: 19,
   },
   primaryAction: {
     alignItems: "center",

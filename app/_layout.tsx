@@ -33,7 +33,6 @@ import {
   isAdminProtectedRoute,
   isAuthRoute,
   isOwnerProtectedRoute,
-  isProProtectedRoute,
   isPublicRoute,
 } from "@/services/auth-routing";
 import {
@@ -222,15 +221,6 @@ export default function RootLayout() {
       !session.isStoreOwner
     ) {
       router.replace("/store-mode");
-      return;
-    }
-
-    if (
-      authenticated &&
-      isProProtectedRoute(currentSegments) &&
-      !session.isPro
-    ) {
-      router.replace("/chats/locked");
       return;
     }
 

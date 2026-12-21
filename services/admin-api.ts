@@ -194,6 +194,68 @@ export async function fetchAdminUsers(token: string) {
   };
 }
 
+// --- Chat reports ----------------------------------------------------------
+
+export type AdminReport = {
+  created_at: string;
+  details: string | null;
+  id: number;
+  is_store: boolean;
+  is_suspended: boolean;
+  messages: { created_at: string; from_reported: boolean; text: string }[];
+  reason: string;
+  reported_email: string;
+  reported_name: string;
+  reporter_email: string | null;
+  reporter_name: string | null;
+  status: "open" | "resolved";
+  store_id: number | null;
+  store_name: string | null;
+};
+
+export async function fetchAdminReports(token: string) {
+  const result = await requestMobileApi<{ reports?: AdminReport[] }>(
+    "/admin/reports",
+    { method: "GET", token },
+  );
+
+  if (!result.ok || !Array.isArray(result.data?.reports)) {
+    return invalidResponse(
+      result.ok ? "We couldn't load reports right now." : result.error,
+    );
+  }
+
+  return { ok: true as const, reports: result.data.reports };
+}
+
+export async function setAdminReportStatus(
+  token: string,
+  reportId: number,
+  status: AdminReport["status"],
+) {
+  const result = await requestMobileApi(`/admin/reports/${reportId}`, {
+    body: { status },
+    method: "PATCH",
+    token,
+  });
+
+  return result.ok ? { ok: true as const } : invalidResponse(result.error);
+}
+
+export async function setAdminStoreSuspended(
+  token: string,
+  storeId: number,
+  isSuspended: boolean,
+) {
+  const result = await requestMobileApi(`/admin/stores/${storeId}/status`, {
+    body: { is_suspended: isSuspended },
+    method: "PATCH",
+    token,
+  });
+
+  return result.ok ? { ok: true as const } : invalidResponse(result.error);
+}
+
 // --- Push notifications ----------------------------------------------------
 
 export type NotificationAudience =

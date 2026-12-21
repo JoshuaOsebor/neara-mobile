@@ -52,9 +52,9 @@ export default function ChatsTab() {
     }
 
     if (session.isStoreOwner) {
-      router.replace(session.isPro ? "/store/chats" : "/store/chats/locked");
+      router.replace("/store/chats");
     }
-  }, [router, session.isAuthenticated, session.isPro, session.isStoreOwner]);
+  }, [router, session.isAuthenticated, session.isStoreOwner]);
 
   const loadConversations = useCallback(async (options?: { silent?: boolean }) => {
     if (!session.isAuthenticated || !session.authToken) {
