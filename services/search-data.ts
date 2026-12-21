@@ -1,5 +1,5 @@
 import {
-    getCachedUserLocation,
+    getLastSeenUserLocation,
     type UserCoordinates,
 } from "@/services/location";
 import { parseCoordinate } from "@/services/map-links";
@@ -138,7 +138,7 @@ function buildSearchKey(
     preview?: boolean;
   },
 ) {
-  const coordinates = options?.coordinates ?? getCachedUserLocation();
+  const coordinates = options?.coordinates ?? getLastSeenUserLocation();
   const latitude = coordinates?.latitude?.toFixed(4) || "none";
   const longitude = coordinates?.longitude?.toFixed(4) || "none";
 

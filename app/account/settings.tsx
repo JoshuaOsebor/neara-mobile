@@ -3,7 +3,6 @@ import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -28,6 +27,7 @@ import {
   updateMobileSession,
   useMobileSession,
 } from "@/services/mobile-session";
+import { confirmDestructive } from "@/services/confirm";
 import { showFlashFeedback } from "@/services/flash-feedback";
 import { unregisterPushTokenForLogout } from "@/services/notifications";
 import {
@@ -178,6 +178,7 @@ export default function SettingsScreen() {
     setIsDeleting(false);
 
     if (!result.ok) {
+      setDeletePassword("");
       showNotice(result.error, "error");
       return;
     }
@@ -193,20 +194,14 @@ export default function SettingsScreen() {
       return;
     }
 
-    Alert.alert(
-      "Delete your account?",
-      session.isStoreOwner
+    confirmDestructive({
+      confirmLabel: "Delete account",
+      message: session.isStoreOwner
         ? "Your account, store, products and chats will be deleted for good. Any paid time left is lost."
         : "Your account, saved stores and chats will be deleted for good. Any paid time left is lost.",
-      [
-        { style: "cancel", text: "Cancel" },
-        {
-          onPress: () => void deleteAccount(),
-          style: "destructive",
-          text: "Delete account",
-        },
-      ],
-    );
+      onConfirm: () => void deleteAccount(),
+      title: "Delete your account?",
+    });
   };
 
   if (!session.isAuthenticated) {

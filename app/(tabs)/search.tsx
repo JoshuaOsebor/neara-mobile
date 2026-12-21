@@ -26,6 +26,7 @@ import {
   type SearchCardRecord,
   type SearchFilters,
 } from "@/services/search-data";
+import { resolveLocationForDistance } from "@/services/location";
 import { createThemedStyles, tc } from "@/constants/color-mode";
 
 const DISTANCE_FILTERS = [
@@ -146,6 +147,22 @@ export default function SearchTab() {
     setErrorMessage("");
 
     async function loadResults() {
+      if (
+        searchFilters.distanceKm &&
+        !(await resolveLocationForDistance()) &&
+        !cancelled
+      ) {
+        setErrorMessage(
+          "Turn on location for Neara in your phone's settings to filter by distance.",
+        );
+        setIsLoading(false);
+        return;
+      }
+
+      if (cancelled) {
+        return;
+      }
+
       const result = await loadSearchResults(normalizedQuery, {
         filters: searchFilters,
       });

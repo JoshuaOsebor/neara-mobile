@@ -40,6 +40,8 @@ export function ChatInputBar({
           value={value}
         />
         <Pressable
+          accessibilityLabel="Send message"
+          accessibilityRole="button"
           disabled={sendDisabled}
           onPress={onSend}
           style={({ pressed }) => [

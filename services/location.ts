@@ -46,6 +46,39 @@ export function getCachedUserLocation() {
   return isCacheFresh(cachedCoordinates) ? cachedCoordinates : null;
 }
 
+/** Last coordinates seen this session, even if a few minutes old. */
+export function getLastSeenUserLocation() {
+  return cachedCoordinates;
+}
+
+/**
+ * Coordinates for distance filters: asks for permission if needed and falls
+ * back to the last ones seen. Null means the location is really unavailable.
+ */
+export async function resolveLocationForDistance() {
+  const cached = getCachedUserLocation();
+
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    let permission = await getForegroundLocationPermission();
+
+    if (permission === "undetermined") {
+      permission = await requestForegroundLocationPermission();
+    }
+
+    if (permission === "granted") {
+      return await getCurrentUserLocation();
+    }
+  } catch {
+    // Fall through to the last known coordinates.
+  }
+
+  return cachedCoordinates;
+}
+
 export async function getForegroundLocationPermission() {
   if (__DEV__) {
     console.info("[location] checking foreground permission");

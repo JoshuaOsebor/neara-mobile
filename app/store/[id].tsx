@@ -37,6 +37,7 @@ import {
 } from "@/components/ux-state";
 import { theme } from "@/constants/theme";
 import { useProgressiveLoadingCopy } from "@/hooks/use-progressive-loading-copy";
+import { confirmDestructive } from "@/services/confirm";
 import { prefetchImageUris } from "@/services/image-cache";
 import { buildDirectionsUrl, parseCoordinate } from "@/services/map-links";
 import { useMobileSession } from "@/services/mobile-session";
@@ -58,7 +59,6 @@ import { createThemedStyles, tc } from "@/constants/color-mode";
 type StoreData = {
   id: string;
   storeName: string;
-  isOpen: boolean;
   category: string;
   address: string;
   description: string;
@@ -131,7 +131,6 @@ function createEmptyStore(storeId: string): StoreData {
     deliveryTime: "",
     heroImage: "",
     id: storeId,
-    isOpen: true,
     latitude: null,
     longitude: null,
     phoneNumber: "",
@@ -167,7 +166,6 @@ function buildOwnerSessionStore(
     deliveryTime: "",
     heroImage: photos[0] || "",
     id: storeId,
-    isOpen: true,
     latitude: session.primaryStoreLatitude,
     longitude: session.primaryStoreLongitude,
     phoneNumber: session.storePhoneNumber || "",
@@ -502,7 +500,6 @@ export default function StoreScreen() {
         deliveryTime: "",
         heroImage: nextStorePhotos[0] || "",
         id: String(result.store.id),
-        isOpen: true,
         latitude: result.store.latitude,
         longitude: result.store.longitude,
         phoneNumber: result.store.phoneNumber || "",
@@ -1128,27 +1125,6 @@ export default function StoreScreen() {
                     </View>
 
                     <View style={styles.heroMetaRow}>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          resolvedStore.isOpen
-                            ? styles.statusPillOpen
-                            : styles.statusPillClosed,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.statusDot,
-                            resolvedStore.isOpen
-                              ? styles.statusDotOpen
-                              : styles.statusDotClosed,
-                          ]}
-                        />
-                        <Text style={styles.statusPillText}>
-                          {resolvedStore.isOpen ? "Open now" : "Closed"}
-                        </Text>
-                      </View>
-
                       {resolvedStore.deliveryTime ? (
                         <Text style={styles.deliveryTime}>
                           {resolvedStore.deliveryTime}
@@ -1546,7 +1522,14 @@ export default function StoreScreen() {
                         isOwnerView={isOwnerViewingStore}
                         key={`product:${product.id || product.name}:${index}`}
                         onAsk={openChat}
-                        onDelete={handleDeleteProduct}
+                        onDelete={(item) =>
+                          confirmDestructive({
+                            confirmLabel: "Delete",
+                            message: "Customers will no longer see it.",
+                            onConfirm: () => void handleDeleteProduct(item),
+                            title: `Delete ${item.name}?`,
+                          })
+                        }
                         onEdit={handleEditProduct}
                         onOpenImage={(_, imageIndex) => {
                           setExpandedImageGallery(galleryImages);
@@ -1745,36 +1728,6 @@ const styles = createThemedStyles({
     alignItems: "center",
     flexWrap: "wrap",
     gap: 12,
-  },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  statusPillOpen: {
-    backgroundColor: "rgba(16, 185, 129, 0.15)",
-  },
-  statusPillClosed: {
-    backgroundColor: "rgba(255,255,255,0.16)",
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
-  statusDotOpen: {
-    backgroundColor: "#4A88FF",
-  },
-  statusDotClosed: {
-    backgroundColor: "#B8C2D9",
-  },
-  statusPillText: {
-    color: "#E8EEF8",
-    fontSize: 12,
-    fontWeight: "700",
   },
   deliveryTime: {
     color: "#C7D2E5",

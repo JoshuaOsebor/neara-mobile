@@ -1,6 +1,6 @@
 import { requestMobileApi } from "@/services/api";
 import {
-    getCachedUserLocation,
+    getLastSeenUserLocation,
     type UserCoordinates,
 } from "@/services/location";
 
@@ -126,7 +126,7 @@ export async function searchProducts(
     query.set("availability", "in_stock");
   }
 
-  appendCoordinates(query, options?.coordinates ?? getCachedUserLocation());
+  appendCoordinates(query, options?.coordinates ?? getLastSeenUserLocation());
 
   const result = await requestMobileApi<SearchApiEnvelope>("/search", {
     method: "GET",
