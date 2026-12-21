@@ -1,4 +1,8 @@
 import { parseCoordinate } from "@/services/map-links";
+import {
+  normalizeOpeningHours,
+  type OpeningHours,
+} from "@/services/opening-hours";
 import { fetchStoreProducts } from "@/services/product-api";
 import {
     fetchStoreById,
@@ -22,6 +26,7 @@ export type StoreRecord = {
   imageUrl: string | null;
   latitude: number | null;
   longitude: number | null;
+  openingHours: OpeningHours | null;
   phoneNumber: string;
   state: string;
   storeName: string;
@@ -291,6 +296,7 @@ export function normalizeStoreRecord(store: BackendStore): StoreRecord | null {
     imageUrl,
     latitude: parseCoordinate(store.latitude),
     longitude: parseCoordinate(store.longitude),
+    openingHours: normalizeOpeningHours(store.opening_hours),
     phoneNumber: normalizeText(store.phone_number),
     state: normalizeText(store.state),
     storeName,

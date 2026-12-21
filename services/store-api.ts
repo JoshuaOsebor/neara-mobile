@@ -1,4 +1,5 @@
 import { requestMobileApi, requestMobileApiNoCache } from "@/services/api";
+import type { OpeningHours } from "@/services/opening-hours";
 
 const STORE_RESPONSE_CACHE_TTL_MS = 30_000;
 const STORE_DETAIL_CACHE_TTL_MS = 20_000;
@@ -110,6 +111,7 @@ export type BackendStore = {
   image_url?: string | null;
   latitude?: number | string | null;
   longitude?: number | string | null;
+  opening_hours?: unknown;
   phone_number?: string | null;
   state?: string | null;
   store_name?: string | null;
@@ -515,6 +517,7 @@ export async function updateStoreWithBackend(
     image_url?: string;
     latitude?: number;
     longitude?: number;
+    opening_hours?: OpeningHours | null;
     phone_number?: string;
     state?: string;
     store_name?: string;

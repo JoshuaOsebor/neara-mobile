@@ -18,6 +18,7 @@ const {
 } = require("../utils/publicRouteCaches");
 
 const { requireNumericIds } = require("../utils/routeIds");
+const { parseOpeningHours } = require("../utils/openingHours");
 
 const router = express.Router();
 requireNumericIds(router, "id");
@@ -552,6 +553,7 @@ router.get("/:id/full", async (req, res, next) => {
         state,
         country,
         delivery_available,
+        opening_hours,
         latitude,
         longitude,
         phone_number,
@@ -712,6 +714,7 @@ router.get("/:id", async (req, res) => {
         state,
         country,
         delivery_available,
+        opening_hours,
         latitude,
         longitude,
         phone_number,
@@ -809,7 +812,10 @@ router.put("/:id", storeWriteLimiter, authMiddleware, async (req, res) => {
       image_url,
       header_images,
       description,
+      opening_hours,
     } = req.body;
+    const parsedOpeningHours =
+      opening_hours === undefined ? null : parseOpeningHours(opening_hours);
 
     const storeResult = await pool.query("SELECT * FROM stores WHERE id = $1", [
       id,
@@ -882,6 +888,12 @@ router.put("/:id", storeWriteLimiter, authMiddleware, async (req, res) => {
       });
     }
 
+    if (parsedOpeningHours && !parsedOpeningHours.ok) {
+      return sendError(res, 400, "Opening hours are invalid", {
+        message: "Opening hours are invalid",
+      });
+    }
+
     if (hasLatitude !== hasLongitude) {
       return sendError(
         res,
@@ -935,6 +947,7 @@ router.put("/:id", storeWriteLimiter, authMiddleware, async (req, res) => {
            image_url = $10,
            header_images = $11,
            description = $12,
+           opening_hours = CASE WHEN $14 THEN $15::JSONB ELSE opening_hours END,
            updated_at = NOW()
        WHERE id = $13
        RETURNING *`,
@@ -956,6 +969,10 @@ router.put("/:id", storeWriteLimiter, authMiddleware, async (req, res) => {
         serializeHeaderImages(nextHeaderImages),
         normalizedDescription,
         id,
+        Boolean(parsedOpeningHours),
+        parsedOpeningHours?.value
+          ? JSON.stringify(parsedOpeningHours.value)
+          : null,
       ],
     );
 

@@ -18,10 +18,12 @@ import {
   type StoreCoordinates,
 } from "@/components/map/store-location-picker";
 import { AppImage } from "@/components/ui/app-image";
+import { OpeningHoursEditor } from "@/components/store/opening-hours-editor";
 import { BackPillButton } from "@/components/ui/back-pill-button";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { theme } from "@/constants/theme";
+import type { OpeningHours } from "@/services/opening-hours";
 import { appendLocalFile } from "@/services/upload-file";
 import { requestMobileApiFormData, toFriendlyNetworkError } from "@/services/api";
 import { buildSessionPatchFromStore } from "@/services/auth-api";
@@ -137,6 +139,7 @@ export default function StoreEditScreen() {
         : null,
     );
   const [deliveryAvailable, setDeliveryAvailable] = useState(false);
+  const [openingHours, setOpeningHours] = useState<OpeningHours | null>(null);
   const [notice, setNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingStore, setIsLoadingStore] = useState(true);
@@ -200,6 +203,7 @@ export default function StoreEditScreen() {
       setStorePhone(store.phoneNumber || "");
       setDescription(store.description || "");
       setDeliveryAvailable(Boolean(store.deliveryAvailable));
+      setOpeningHours(store.openingHours);
       setHeaderImages(
         Array.isArray(store.headerImages) && store.headerImages.length > 0
           ? store.headerImages.filter(Boolean).slice(0, HEADER_IMAGE_LIMIT)
@@ -377,6 +381,7 @@ export default function StoreEditScreen() {
         image_url: normalizedHeaderImages[0] || "",
         latitude: locationCoordinates?.latitude,
         longitude: locationCoordinates?.longitude,
+        opening_hours: openingHours,
         phone_number: storePhone.trim(),
         store_name: storeName.trim(),
       });
@@ -528,6 +533,14 @@ export default function StoreEditScreen() {
                     );
                   })}
                 </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Opening Hours</Text>
+                <OpeningHoursEditor
+                  onChange={setOpeningHours}
+                  value={openingHours}
+                />
               </View>
 
               <View style={styles.fieldGroup}>

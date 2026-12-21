@@ -53,6 +53,13 @@ import {
   loadStoreRecord,
   toSavedStorePayload,
 } from "@/services/store-data";
+import {
+  DAY_NAMES,
+  formatDayHours,
+  getLagosTime,
+  getOpenStatus,
+  type OpeningHours,
+} from "@/services/opening-hours";
 import { toFriendlyNetworkError } from "@/services/api";
 import { createThemedStyles, tc } from "@/constants/color-mode";
 
@@ -69,6 +76,7 @@ type StoreData = {
   heroImage: string;
   latitude?: number | null;
   longitude?: number | null;
+  openingHours?: OpeningHours | null;
   photos: string[];
 };
 
@@ -502,6 +510,7 @@ export default function StoreScreen() {
         id: String(result.store.id),
         latitude: result.store.latitude,
         longitude: result.store.longitude,
+        openingHours: result.store.openingHours,
         phoneNumber: result.store.phoneNumber || "",
         photos: nextStorePhotos,
         storeName: result.store.storeName || "",
@@ -998,6 +1007,10 @@ export default function StoreScreen() {
     resolvedStore.photos,
   ]);
 
+  const openStatus = resolvedStore.openingHours
+    ? getOpenStatus(resolvedStore.openingHours)
+    : null;
+
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
       <StatusBar style="auto" />
@@ -1125,6 +1138,20 @@ export default function StoreScreen() {
                     </View>
 
                     <View style={styles.heroMetaRow}>
+                      {openStatus ? (
+                        <Text style={styles.deliveryTime}>
+                          <Text
+                            style={
+                              openStatus.isOpen
+                                ? styles.openText
+                                : styles.closedText
+                            }
+                          >
+                            {openStatus.isOpen ? "Open now" : "Closed"}
+                          </Text>
+                          {openStatus.detail ? ` · ${openStatus.detail}` : ""}
+                        </Text>
+                      ) : null}
                       {resolvedStore.deliveryTime ? (
                         <Text style={styles.deliveryTime}>
                           {resolvedStore.deliveryTime}
@@ -1575,6 +1602,42 @@ export default function StoreScreen() {
                     : "Pickup only"
                 }
               />
+              {resolvedStore.openingHours ? (
+                <View style={styles.infoRow}>
+                  <View style={styles.infoIconWrap}>
+                    <Ionicons
+                      color={tc(theme.colors.text)}
+                      name="time-outline"
+                      size={20}
+                    />
+                  </View>
+                  <View style={styles.infoContent}>
+                    <Text style={styles.infoLabel}>Opening hours</Text>
+                    {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+                      <View key={day} style={styles.hoursRow}>
+                        <Text
+                          style={[
+                            styles.hoursText,
+                            day === getLagosTime().day && styles.hoursToday,
+                          ]}
+                        >
+                          {DAY_NAMES[day]}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.hoursText,
+                            day === getLagosTime().day && styles.hoursToday,
+                          ]}
+                        >
+                          {formatDayHours(
+                            resolvedStore.openingHours?.[day] ?? null,
+                          )}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
               <InfoRow
                 icon="call-outline"
                 label="Contact"
@@ -1732,6 +1795,27 @@ const styles = createThemedStyles({
   deliveryTime: {
     color: "#C7D2E5",
     fontSize: 14,
+  },
+  openText: {
+    color: "#4ADE80",
+    fontWeight: "700",
+  },
+  closedText: {
+    color: "#F87171",
+    fontWeight: "700",
+  },
+  hoursRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 6,
+  },
+  hoursText: {
+    color: theme.colors.mutedText,
+    fontSize: 14,
+  },
+  hoursToday: {
+    color: theme.colors.text,
+    fontWeight: "700",
   },
   heroCategory: {
     color: "#C7D2E5",
