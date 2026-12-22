@@ -8,7 +8,7 @@ Every item below says where the problem was, what was wrong, and what happened t
 - **Open**: needs a decision or an action from the owner.
 - **Verified OK**: checked and found already correct.
 
-> **What is live:** the backend fixes up to commit `adce774` are running on Render. The features under "Added after the audit" are not live until the next deploy.
+> **What is live:** the backend fixes are running on Render. The features under "Added after the audit" went live with commit `0fbfb52` on 22 December 2026 (the live database gained the `stores.opening_hours` column and the `user_blocks` and `chat_reports` tables). From now on, every change is deployed as soon as it is done and checked.
 
 ---
 
