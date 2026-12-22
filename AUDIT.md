@@ -92,7 +92,7 @@ Every item below says where the problem was, what was wrong, and what happened t
 
 - **Block and report in chats**: either side can block (nobody can send until the blocker unblocks) or report. A report copies the last 20 messages for the admin.
 - **Admin reports page**: read reports, mark them done, suspend or restore the store.
-- **Owner chats**: owners without Pro can read every customer message; replying needs Pro.
+- **Free plan: 2 messages a month**: for everyone without Pro, customers and store owners alike (one shared allowance per person). It resets on the 1st, Lagos time. Owners without Pro can always read their customers' messages.
 - **Opening hours**: owners set them per day; the store page shows open or closed in Lagos time, and nothing when they are not set.
 
 ## Tests run (local throwaway database, never the live one)
@@ -109,6 +109,7 @@ Every item below says where the problem was, what was wrong, and what happened t
 | Forgot password, delete account, logout | 24/24 pass |
 | Notifications and reminders | 12/12 pass |
 | Block, report, owner reading without Pro, opening hours | 29/29 pass |
+| Monthly free messages: customers, owners, shared allowance, Pro, Lagos month change, 5 sent at once | 13/13 pass |
 | Click-through in the web build: search, filters, save, chat, free limit, add/delete product, edit store, CSV import, owner reply, delete account, themes, logout, admin pages | pass |
 | TypeScript / `expo-doctor` / iOS bundle build | 0 errors / 20 of 20 / builds |
 

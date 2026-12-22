@@ -24,6 +24,7 @@ const {
 } = require("../services/email");
 const { disconnectUserSockets } = require("../services/socket-server");
 const { invalidatePublicReadCaches } = require("../utils/publicRouteCaches");
+const { sentThisMonthSql } = require("../utils/freeChat");
 const { checkAndExpireProSubscription } = require("../utils/subscriptionUtils");
 
 const router = express.Router();
@@ -163,14 +164,7 @@ function getPublicUserSelectClause(alias = "u") {
     ${alias}.is_admin,
     ${alias}.premium_status,
       ${alias}.premium_expires_at,
-    (
-      SELECT COUNT(*)::INT
-      FROM messages sent_messages
-      JOIN conversations sent_conversations
-        ON sent_conversations.id = sent_messages.conversation_id
-      WHERE sent_messages.sender_id = ${alias}.id
-        AND sent_conversations.user_id = ${alias}.id
-    ) AS messages_sent_count,
+    ${sentThisMonthSql(`${alias}.id`)} AS messages_sent_count,
     ${alias}.roles,
     ${alias}.created_at,
     EXISTS (

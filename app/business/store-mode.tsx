@@ -39,7 +39,7 @@ const STORE_PLANS: StorePlan[] = [
       "Display your products so customers can browse and message you",
       "Appear on the map so people around you can find your store",
       "Easily add and update your products anytime",
-      "Read every customer message. Replying needs Neara Pro (₦1,000 / month)",
+      "Read every customer message and send 2 free messages a month. Neara Pro (₦1,000 / month) gives unlimited replies",
     ],
     isRecommended: true,
     buttonLabel: "Start your store",

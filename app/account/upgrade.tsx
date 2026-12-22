@@ -33,6 +33,8 @@ import {
 import { navigateBackOrFallback } from "@/services/navigation";
 import {
   NEARA_PRO_LIMIT_MESSAGE,
+  NEARA_FREE_CHAT_LIMIT,
+  getFreeMessagesResetLabel,
   NEARA_PRO_PRICE_LABEL,
   NEARA_PRO_TRUST_TEXT,
 } from "@/services/role-access";
@@ -482,10 +484,14 @@ export default function UpgradeScreen() {
               ) : !isPro ? (
                 <View style={styles.limitCard}>
                   <Text style={styles.limitTitle}>
-                    {NEARA_PRO_LIMIT_MESSAGE}
+                    {session.messagesSentCount >= NEARA_FREE_CHAT_LIMIT
+                      ? NEARA_PRO_LIMIT_MESSAGE
+                      : `Free plan: ${NEARA_FREE_CHAT_LIMIT} messages a month`}
                   </Text>
                   <Text style={styles.limitText}>
-                    Upgrade to continue chatting with stores instantly.
+                    {session.messagesSentCount >= NEARA_FREE_CHAT_LIMIT
+                      ? `More come on ${getFreeMessagesResetLabel()}. Upgrade to keep chatting now.`
+                      : "Upgrade for unlimited chats with stores and customers."}
                   </Text>
                 </View>
               ) : null}

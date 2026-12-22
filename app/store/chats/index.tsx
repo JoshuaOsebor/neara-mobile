@@ -29,7 +29,11 @@ import {
   subscribeChatRealtimeMessages,
 } from "@/services/chat-socket";
 import { useMobileSession } from "@/services/mobile-session";
-import { NEARA_PRO_PRICE_LABEL } from "@/services/role-access";
+import {
+  getFreeMessagesResetLabel,
+  NEARA_FREE_CHAT_LIMIT,
+  NEARA_PRO_PRICE_LABEL,
+} from "@/services/role-access";
 import { resolveMyStoreHref } from "@/services/store-navigation";
 import { createThemedStyles } from "@/constants/color-mode";
 
@@ -72,53 +76,51 @@ export default function StoreChatsScreen() {
     }
   }, [router, session.isAuthenticated, session.isStoreOwner]);
 
-  const loadOwnerConversations = useCallback(async (options?: { silent?: boolean }) => {
-    if (
-      !session.isAuthenticated ||
-      !session.isStoreOwner ||
-      !session.authToken
-    ) {
-      return;
-    }
-
-    const loadId = latestLoadIdRef.current + 1;
-    latestLoadIdRef.current = loadId;
-
-    const silent = options?.silent === true;
-
-    if (!silent) {
-      setIsLoading(true);
-      setErrorMessage("");
-    }
-
-    const result = await fetchChatConversations(session.authToken, "owner", {
-      force: silent,
-    });
-
-    if (latestLoadIdRef.current !== loadId) {
-      return;
-    }
-
-    if (!result.ok) {
-      if (result.status === 401) {
-        router.replace("/login");
+  const loadOwnerConversations = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (
+        !session.isAuthenticated ||
+        !session.isStoreOwner ||
+        !session.authToken
+      ) {
         return;
       }
 
-      setErrorMessage(result.error);
-      setConversations([]);
-      setIsLoading(false);
-      return;
-    }
+      const loadId = latestLoadIdRef.current + 1;
+      latestLoadIdRef.current = loadId;
 
-    setConversations(result.conversations);
-    setIsLoading(false);
-  }, [
-    router,
-    session.authToken,
-    session.isAuthenticated,
-    session.isStoreOwner,
-  ]);
+      const silent = options?.silent === true;
+
+      if (!silent) {
+        setIsLoading(true);
+        setErrorMessage("");
+      }
+
+      const result = await fetchChatConversations(session.authToken, "owner", {
+        force: silent,
+      });
+
+      if (latestLoadIdRef.current !== loadId) {
+        return;
+      }
+
+      if (!result.ok) {
+        if (result.status === 401) {
+          router.replace("/login");
+          return;
+        }
+
+        setErrorMessage(result.error);
+        setConversations([]);
+        setIsLoading(false);
+        return;
+      }
+
+      setConversations(result.conversations);
+      setIsLoading(false);
+    },
+    [router, session.authToken, session.isAuthenticated, session.isStoreOwner],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -162,7 +164,9 @@ export default function StoreChatsScreen() {
           : item,
       ),
     );
-    router.push(`/chat/${conversation.store_id}?conversationId=${conversation.id}&role=owner`);
+    router.push(
+      `/chat/${conversation.store_id}?conversationId=${conversation.id}&role=owner`,
+    );
   };
 
   if (!session.isAuthenticated || !session.isStoreOwner) {
@@ -215,7 +219,9 @@ export default function StoreChatsScreen() {
               </View>
             </View>
 
-            {!session.isPro && conversations.length > 0 ? (
+            {!session.isPro &&
+            session.messagesSentCount >= NEARA_FREE_CHAT_LIMIT &&
+            conversations.length > 0 ? (
               <TouchableOpacity
                 accessibilityRole="button"
                 activeOpacity={0.85}
@@ -223,11 +229,12 @@ export default function StoreChatsScreen() {
                 style={styles.proPrompt}
               >
                 <Text style={styles.proPromptTitle}>
-                  Reply to your customers
+                  You’ve used your 2 free messages this month
                 </Text>
                 <Text style={styles.proPromptText}>
-                  Read every message here. Get Neara Pro to reply (
-                  {NEARA_PRO_PRICE_LABEL}).
+                  You can still read every message. More come on{" "}
+                  {getFreeMessagesResetLabel()}, or get Neara Pro for unlimited
+                  replies ({NEARA_PRO_PRICE_LABEL}).
                 </Text>
               </TouchableOpacity>
             ) : null}

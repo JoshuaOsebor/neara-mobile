@@ -20,9 +20,16 @@ export const NEARA_FREE_PLAN_LABEL = "Free Plan";
 export const NEARA_PRO_PRICE_LABEL = "₦1,000 / month";
 export const NEARA_PRO_TRUST_TEXT = "Cancel anytime. No hidden fees.";
 export const NEARA_FREE_CHAT_LIMIT = 2;
-export const NEARA_PRO_LIMIT_MESSAGE = "You’ve reached your free limit (2 messages)";
+export const NEARA_PRO_LIMIT_MESSAGE = "You’ve used your 2 free messages this month";
 export const NEARA_ONE_FREE_MESSAGE_LEFT = "You have 1 message left";
 export const NEARA_FREE_LIMIT_REACHED = "You have reached your limit";
+
+/** Free messages come back on the 1st of each month, Lagos time. */
+export function getFreeMessagesResetLabel(now = new Date()) {
+  const lagos = new Date(now.getTime() + 60 * 60 * 1000);
+  const next = new Date(Date.UTC(lagos.getUTCFullYear(), lagos.getUTCMonth() + 1, 1));
+  return `1 ${next.toLocaleString("en-GB", { month: "long", timeZone: "UTC" })}`;
+}
 
 export function buildActiveRoles(isPro: boolean, isStoreOwner = false): ActiveRole[] {
   const roles: ActiveRole[] = [ACTIVE_ROLE_USER];

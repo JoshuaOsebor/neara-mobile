@@ -19,7 +19,10 @@ const { requireNumericIds } = require("../utils/routeIds");
 
 const router = express.Router();
 requireNumericIds(router, "storeId", "conversationId");
-const FREE_CHAT_MESSAGE_LIMIT = 2;
+const {
+  FREE_CHAT_MESSAGE_LIMIT,
+  sentThisMonthSql,
+} = require("../utils/freeChat");
 const FREE_CHAT_LIMIT_MESSAGE = "You’ve reached your free message limit";
 
 // Per-account pace limit so nobody can flood a store or customer.
@@ -194,14 +197,7 @@ async function getUserById(client, userId) {
 
 async function getFreeChatMessagesSentCount(client, userId) {
   const { rows } = await client.query(
-    `
-      SELECT COUNT(*)::INT AS messages_sent_count
-      FROM messages sent_messages
-      JOIN conversations sent_conversations
-        ON sent_conversations.id = sent_messages.conversation_id
-      WHERE sent_messages.sender_id = $1
-        AND sent_conversations.user_id = $1
-    `,
+    `SELECT ${sentThisMonthSql("$1")} AS messages_sent_count`,
     [userId],
   );
 
@@ -276,12 +272,7 @@ async function hasOwnedStore(client, userId) {
  * Store owners can read what customers send without Pro (so a waiting customer
  * is visible), but need Pro to reply.
  */
-async function ensureViewerCanUseChat(
-  client,
-  viewerId,
-  role,
-  { toReply = false } = {},
-) {
+async function ensureViewerCanUseChat(client, viewerId, role) {
   const viewer = await getUserById(client, viewerId);
 
   if (!viewer) {
@@ -302,14 +293,6 @@ async function ensureViewerCanUseChat(
         message: "Store chats are for store owners",
       };
     }
-  }
-
-  if (role === "owner" && toReply && !viewer.premium_status) {
-    return {
-      allowed: false,
-      status: 403,
-      message: "Get Neara Pro to reply to customers.",
-    };
   }
 
   return {
@@ -1045,8 +1028,13 @@ router.post(
         );
       }
 
-      if (viewerRole === "user") {
-        const access = await ensureViewerCanUseChat(client, viewerId, "user");
+      // Customers and store owners share the same free allowance.
+      {
+        const access = await ensureViewerCanUseChat(
+          client,
+          viewerId,
+          viewerRole,
+        );
 
         if (!access.allowed) {
           return sendError(res, access.status, access.message, {
@@ -1068,18 +1056,6 @@ router.post(
         }
 
         updatedSender = access.viewer;
-      }
-
-      if (viewerRole === "owner") {
-        const access = await ensureViewerCanUseChat(client, viewerId, "owner", {
-          toReply: true,
-        });
-
-        if (!access.allowed) {
-          return sendError(res, access.status, access.message, {
-            message: access.message,
-          });
-        }
       }
 
       const receiverId =
@@ -1122,7 +1098,6 @@ router.post(
       transactionOpen = true;
 
       if (
-        viewerRole === "user" &&
         updatedSender &&
         (await isFreeChatLimitReachedLocked(client, updatedSender))
       ) {
@@ -1138,7 +1113,7 @@ router.post(
         });
       }
 
-      if (viewerRole === "user" && updatedSender) {
+      if (updatedSender) {
         updatedSender = await incrementMessagesSentCountIfNeeded(
           client,
           updatedSender,

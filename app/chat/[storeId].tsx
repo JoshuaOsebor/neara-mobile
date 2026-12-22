@@ -44,7 +44,9 @@ import {
   NEARA_FREE_CHAT_LIMIT,
   NEARA_FREE_LIMIT_REACHED,
   NEARA_ONE_FREE_MESSAGE_LEFT,
+  NEARA_PRO_LIMIT_MESSAGE,
   NEARA_PRO_PRICE_LABEL,
+  getFreeMessagesResetLabel,
 } from "@/services/role-access";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -532,12 +534,10 @@ export default function ChatThreadScreen() {
       }
 
       if (result.status === 402) {
+        // Out of free messages this month: the message box turns into the
+        // "get Pro" prompt (the session now holds the full count).
         setQuotaNotice(NEARA_FREE_LIMIT_REACHED);
-        router.replace("/chats/locked");
-        return;
-      }
-
-      if (result.status === 403) {
+      } else if (result.status === 403) {
         // Pro ran out while the chat was open: the refreshed session swaps the
         // message box for the "Get Pro to reply" prompt.
         void refreshMobileSessionFromBackend({ force: true });
@@ -569,13 +569,11 @@ export default function ChatThreadScreen() {
 
       updateMobileSession(buildSessionPatchFromChatUser(result.user));
 
-      if (
-        !(
-          session.isPro ||
-          Boolean(result.user.premium_status) ||
-          Boolean(result.user.premium)
-        )
-      ) {
+      if (!(
+        session.isPro ||
+        Boolean(result.user.premium_status) ||
+        Boolean(result.user.premium)
+      )) {
         const remaining = getFreeMessagesRemaining(
           nextMessagesSentCount,
           false,
@@ -583,7 +581,7 @@ export default function ChatThreadScreen() {
 
         if (remaining === 1) {
           setQuotaNotice(
-            `Free users have ${NEARA_FREE_CHAT_LIMIT} total free messages. ${NEARA_ONE_FREE_MESSAGE_LEFT}.`,
+            `Free users get ${NEARA_FREE_CHAT_LIMIT} messages a month. ${NEARA_ONE_FREE_MESSAGE_LEFT}.`,
           );
         } else if (remaining === 0) {
           setQuotaNotice(NEARA_FREE_LIMIT_REACHED);
@@ -646,7 +644,7 @@ export default function ChatThreadScreen() {
     : storeName || "Chat";
   const isBlockedByMe = Boolean(conversation?.blocked_by_me);
   const isBlockedByOther = Boolean(conversation?.blocked_by_other);
-  const needsProToReply = isOwnerView && !session.isPro;
+  const needsProToReply = !session.isPro && freeMessagesRemaining === 0;
   const subtitle = isOwnerView
     ? `Customer of ${storeName || "your store"}`
     : "Messages on Neara";
@@ -861,6 +859,14 @@ export default function ChatThreadScreen() {
     ]);
   };
 
+  // The free count resets on the 1st: make sure the app isn't showing last
+  // month's number before telling someone they're out of messages.
+  useEffect(() => {
+    if (needsProToReply) {
+      void refreshMobileSessionFromBackend({ force: true });
+    }
+  }, [needsProToReply]);
+
   const updateBlocked = async (blocked: boolean) => {
     if (!session.authToken || !conversation) {
       return;
@@ -880,7 +886,9 @@ export default function ChatThreadScreen() {
     setConversation((current) =>
       current ? { ...current, blocked_by_me: blocked } : current,
     );
-    showFlashFeedback(blocked ? `${title} is blocked.` : `${title} is unblocked.`);
+    showFlashFeedback(
+      blocked ? `${title} is blocked.` : `${title} is unblocked.`,
+    );
   };
 
   const handleToggleBlock = () => {
@@ -956,11 +964,14 @@ export default function ChatThreadScreen() {
               style={styles.headerCard}
             >
               <LinearGradient
-                colors={tc([
-                  "rgba(84, 140, 255, 0.22)",
-                  "rgba(22, 34, 58, 0.92)",
-                  "rgba(12, 18, 34, 0.96)",
-                ], "background")}
+                colors={tc(
+                  [
+                    "rgba(84, 140, 255, 0.22)",
+                    "rgba(22, 34, 58, 0.92)",
+                    "rgba(12, 18, 34, 0.96)",
+                  ],
+                  "background",
+                )}
                 pointerEvents="none"
                 style={StyleSheet.absoluteFill}
               />
@@ -979,19 +990,30 @@ export default function ChatThreadScreen() {
                 </Text>
               </View>
               <View style={styles.headerChevronWrap}>
-                <Ionicons color={tc("#A9C7FF")} name="storefront-outline" size={18} />
-                <Ionicons color={tc("#7F8EAD")} name="chevron-forward" size={16} />
+                <Ionicons
+                  color={tc("#A9C7FF")}
+                  name="storefront-outline"
+                  size={18}
+                />
+                <Ionicons
+                  color={tc("#7F8EAD")}
+                  name="chevron-forward"
+                  size={16}
+                />
               </View>
             </TouchableOpacity>
           </View>
 
           <View style={styles.threadShell}>
             <LinearGradient
-              colors={tc([
-                "rgba(10,15,31,0.96)",
-                "rgba(8,12,24,0.98)",
-                "rgba(4,10,20,1)",
-              ], "background")}
+              colors={tc(
+                [
+                  "rgba(10,15,31,0.96)",
+                  "rgba(8,12,24,0.98)",
+                  "rgba(4,10,20,1)",
+                ],
+                "background",
+              )}
               pointerEvents="none"
               style={StyleSheet.absoluteFill}
             />
@@ -1049,8 +1071,8 @@ export default function ChatThreadScreen() {
 
               {!isLoading &&
               !errorMessage &&
-              !isOwnerView &&
               !session.isPro &&
+              !needsProToReply &&
               quotaNotice ? (
                 <View style={styles.noticeCard}>
                   <Text style={styles.noticeTitle}>Free limit</Text>
@@ -1060,13 +1082,14 @@ export default function ChatThreadScreen() {
 
               {!isLoading &&
               !errorMessage &&
-              !isOwnerView &&
               !session.isPro &&
               !quotaNotice &&
               freeMessagesRemaining === 2 ? (
                 <View style={styles.noticeCard}>
                   <Text style={styles.noticeTitle}>Free limit</Text>
-                  <Text style={styles.noticeText}>2 free messages left.</Text>
+                  <Text style={styles.noticeText}>
+                    2 free messages left this month.
+                  </Text>
                 </View>
               ) : null}
 
@@ -1276,14 +1299,15 @@ export default function ChatThreadScreen() {
             ) : needsProToReply ? (
               <View style={styles.replyGate}>
                 <Text style={styles.replyGateTitle}>
-                  Reply to {title}
+                  {NEARA_PRO_LIMIT_MESSAGE}
                 </Text>
                 <Text style={styles.replyGateText}>
-                  Your store plan shows you every message. Get Neara Pro to
-                  reply.
+                  You can still read this chat. More messages come on{" "}
+                  {getFreeMessagesResetLabel()}, or get Pro to keep chatting
+                  now.
                 </Text>
                 <Button
-                  label={`Get Pro to reply · ${NEARA_PRO_PRICE_LABEL}`}
+                  label={`Get Pro · ${NEARA_PRO_PRICE_LABEL}`}
                   onPress={() => router.push("/upgrade")}
                 />
               </View>
@@ -1297,7 +1321,9 @@ export default function ChatThreadScreen() {
               />
             )}
             {isSending && sendProgress.message ? (
-              <Text style={styles.sendProgressText}>{sendProgress.message}</Text>
+              <Text style={styles.sendProgressText}>
+                {sendProgress.message}
+              </Text>
             ) : null}
           </View>
         </View>

@@ -4,7 +4,11 @@ import { useCallback, useEffect } from "react";
 
 import { refreshMobileSessionFromBackend } from "@/services/auth-api";
 import { useMobileSession } from "@/services/mobile-session";
-import { NEARA_PRO_LIMIT_MESSAGE, NEARA_PRO_PRICE_LABEL } from "@/services/role-access";
+import {
+  getFreeMessagesResetLabel,
+  NEARA_PRO_LIMIT_MESSAGE,
+  NEARA_PRO_PRICE_LABEL,
+} from "@/services/role-access";
 
 export default function LockedChatsScreen() {
   const router = useRouter();
@@ -43,7 +47,7 @@ export default function LockedChatsScreen() {
   return (
     <LockedMessagingScreen
       fallbackHref="/(tabs)/profile"
-      message={`${NEARA_PRO_LIMIT_MESSAGE}. Unlock Chat with Stores for ${NEARA_PRO_PRICE_LABEL}.`}
+      message={`${NEARA_PRO_LIMIT_MESSAGE}. More come on ${getFreeMessagesResetLabel()}, or get Pro for unlimited chats (${NEARA_PRO_PRICE_LABEL}).`}
       showActions
       title="Chats locked"
     />
