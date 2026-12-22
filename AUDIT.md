@@ -127,7 +127,7 @@ Not tested end to end: a real Paystack checkout. That needs Paystack **test** ke
 
 1. **Revoke the Cloudinary key** (C1) and put the new one on Render.
 2. **Decide on the 20 seed store accounts** (C2).
-3. **Deploy the new features** to Render. The first start adds the `stores.opening_hours` column and the `user_blocks` and `chat_reports` tables to the live database (nothing existing is changed). Also confirm that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
+3. Confirm that the Paystack dashboard webhook URL is `https://neara-backend.onrender.com/payments/webhooks/paystack`.
 4. **Push and merge** this branch when happy.
 5. Optionally, provide Paystack **test** keys so a full checkout can be tested.
 6. **Forgot password**: create a free Brevo account, verify a sender, then set `BREVO_API_KEY` and `EMAIL_FROM` on Render.
